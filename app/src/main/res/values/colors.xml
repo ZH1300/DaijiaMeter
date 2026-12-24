@@ -1,28 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_orange">#FF6D00</color>
-    <color name="brand_orange_container">#FFDCC2</color>
-    <color name="brand_on_orange_container">#2D1600</color>
-    <color name="brand_orange_light">#FFB74D</color>
-    <color name="brand_orange_container_dark">#5D2B00</color>
-    <color name="brand_on_orange_container_dark">#FFDCC2</color>
+    <color name="brand_orange">#D95E00</color>
+    <color name="brand_orange_dark">#B34A00</color>
+    <color name="brand_orange_container">#FFDCC4</color>
+    <color name="brand_on_orange_container">#301400</color>
+    <color name="brand_orange_light">#FFB77C</color>
+    <color name="brand_orange_container_dark">#5A2600</color>
+    <color name="brand_on_orange_container_dark">#FFDCC4</color>
 
-    <color name="brand_amber">#FF8F00</color>
+    <color name="brand_amber">#E08A00</color>
     <color name="brand_amber_light">#FFCA28</color>
 
-    <color name="surface_light">#FFF8F5</color>
-    <color name="surface_variant_light">#F3E7DF</color>
-    <color name="text_primary">#1F1B18</color>
-    <color name="text_secondary">#574F49</color>
-    <color name="outline_light">#8A7F78</color>
-    <color name="outline_variant_light">#D8C8BE</color>
+    <color name="success_green">#1E8E3E</color>
+    <color name="success_green_container">#C8F0D1</color>
+    <color name="success_on_container">#0A3D1A</color>
 
-    <color name="surface_dark">#1A1614</color>
-    <color name="surface_variant_dark">#2B2420</color>
-    <color name="text_primary_dark">#F0E6DF</color>
-    <color name="text_secondary_dark">#C9BDB5</color>
-    <color name="outline_dark">#9C8F86</color>
-    <color name="outline_variant_dark">#4E443E</color>
+    <color name="surface_light">#FFF9F5</color>
+    <color name="surface_variant_light">#F4E8E0</color>
+    <color name="card_light">#FFFFFF</color>
+    <color name="text_primary">#221A15</color>
+    <color name="text_secondary">#5E534C</color>
+    <color name="outline_light">#8F8178</color>
+    <color name="outline_variant_light">#E2D3C9</color>
+
+    <color name="surface_dark">#181310</color>
+    <color name="surface_variant_dark">#2A221D</color>
+    <color name="card_dark">#221B17</color>
+    <color name="text_primary_dark">#F3E8E0</color>
+    <color name="text_secondary_dark">#CDBFB6</color>
+    <color name="outline_dark">#A09289</color>
+    <color name="outline_variant_dark">#4E433D</color>
 
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>

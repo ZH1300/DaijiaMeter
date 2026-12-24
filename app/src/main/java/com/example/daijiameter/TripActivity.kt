@@ -8,11 +8,16 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.MenuItem
+import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.example.daijiameter.data.Template
+import com.example.daijiameter.data.TemplateStore
+import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager
 import com.example.daijiameter.tracking.TrackingService
 import com.example.daijiameter.util.TripMapRenderer
@@ -20,11 +25,14 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.Locale
 
 class TripActivity : AppCompatActivity() {
 
     private lateinit var mapView: WebView
+    private lateinit var toolbar: MaterialToolbar
+    private lateinit var template: Template
     private var lastMapPayload: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -39,15 +47,33 @@ class TripActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_trip)
 
-        findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener {
-            finish()
+        if (AppPrefs.isKeepScreenOn(this)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        template = TemplateStore.load(this)
+
+        toolbar = findViewById(R.id.toolbar)
+        toolbar.setNavigationOnClickListener { finish() }
+        toolbar.setOnMenuItemClickListener { item: MenuItem ->
+            if (item.itemId == R.id.action_pause) {
+                togglePause()
+                true
+            } else {
+                false
+            }
         }
 
         setupMap()
+        bindRuleCard()
 
         findViewById<MaterialButton>(R.id.btnWait).setOnClickListener {
             if (TrackingManager.isWaiting) TrackingManager.stopWait() else TrackingManager.startWait()
             refresh()
+        }
+
+        findViewById<MaterialButton>(R.id.btnPause).setOnClickListener {
+            togglePause()
         }
 
         findViewById<MaterialButton>(R.id.btnFinish).setOnClickListener {
@@ -82,6 +108,27 @@ class TripActivity : AppCompatActivity() {
         )
     }
 
+    private fun bindRuleCard() {
+        findViewById<TextView>(R.id.tvRuleTitle).text = "计费规则 · ${template.name}"
+        findViewById<TextView>(R.id.tvRuleStart).text =
+            "起步价（前${formatNum(template.startKm)}公里）"
+        findViewById<TextView>(R.id.tvRuleStartPrice).text =
+            "¥${formatNum(template.startPrice)}"
+        findViewById<TextView>(R.id.tvRuleKmPrice).text =
+            "¥${formatNum(template.kmPrice)}"
+        findViewById<TextView>(R.id.tvRuleWaitPrice).text =
+            "¥${formatNum(template.waitPricePerMin)}"
+    }
+
+    private fun togglePause() {
+        if (TrackingManager.isPaused) {
+            TrackingManager.resume()
+        } else {
+            TrackingManager.pause()
+        }
+        refresh()
+    }
+
     private fun ensureStarted() {
         if (!hasLocationPermission()) {
             val perms = mutableListOf(
@@ -98,7 +145,12 @@ class TripActivity : AppCompatActivity() {
     }
 
     private fun startTracking() {
-        if (!TrackingManager.isRunning) TrackingManager.start()
+        if (!TrackingManager.isRunning) {
+            TrackingManager.start()
+            if (AppPrefs.isVoiceEnabled(this)) {
+                Toast.makeText(this, "开始计费", Toast.LENGTH_SHORT).show()
+            }
+        }
         ContextCompat.startForegroundService(this, Intent(this, TrackingService::class.java))
     }
 
@@ -143,21 +195,53 @@ class TripActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        findViewById<TextView>(R.id.tvGpsKm).text =
-            String.format(Locale.US, "%.2f km", TrackingManager.gpsKm)
+        val km = TrackingManager.gpsKm
+        val waitMin = TrackingManager.waitMillis / 60000.0
+        val nightNow = isNightNow()
+        val estimate = FareEngine.calculate(
+            template = template,
+            km = km,
+            waitMin = waitMin,
+            night = nightNow && template.nightEnabled,
+            extraFee = 0.0,
+            discount = 0.0
+        )
+
         findViewById<TextView>(R.id.tvDuration).text =
-            formatDuration(TrackingManager.elapsedMs())
-        findViewById<TextView>(R.id.tvWait).text =
-            formatDuration(TrackingManager.waitMillis)
+            formatDuration(TrackingManager.elapsedMs(), forceHours = true)
+        findViewById<TextView>(R.id.tvGpsKm).text =
+            String.format(Locale.US, "%.1f 公里", km)
+        findViewById<TextView>(R.id.tvEstimateFare).text =
+            String.format(Locale.US, "¥%.1f", estimate.total)
+        findViewById<TextView>(R.id.tvWaitInfo).text =
+            "等候时长：${formatDuration(TrackingManager.waitMillis, forceHours = false)}"
 
         val btnWait = findViewById<MaterialButton>(R.id.btnWait)
-        val tvStatus = findViewById<TextView>(R.id.tvStatus)
-        val baseStatus = if (TrackingManager.isWaiting) "等候计时中" else "GPS 轨迹记录中"
-        tvStatus.text = baseStatus + " · 防漂移校准已开启（拦截漂移 " + TrackingManager.filteredDriftCount + " 次）"
-
         btnWait.text = if (TrackingManager.isWaiting) "结束等候" else "开始等候"
 
+        val btnPause = findViewById<MaterialButton>(R.id.btnPause)
+        val tvStatus = findViewById<TextView>(R.id.tvStatus)
+        val pauseMenuItem = toolbar.menu.findItem(R.id.action_pause)
+
+        if (TrackingManager.isPaused) {
+            btnPause.text = "继续计费"
+            btnPause.setIconResource(R.drawable.ic_play)
+            pauseMenuItem?.title = "继续"
+            tvStatus.text = "计费已暂停 · 已拦截漂移 ${TrackingManager.filteredDriftCount} 次"
+        } else {
+            btnPause.text = "暂停计费"
+            btnPause.setIconResource(R.drawable.ic_pause)
+            pauseMenuItem?.title = "暂停"
+            val mode = if (TrackingManager.isWaiting) "等候计时中" else "GPS 轨迹记录中"
+            tvStatus.text = "$mode · 防漂移已拦截 ${TrackingManager.filteredDriftCount} 次"
+        }
+
         updateMapIfNeeded()
+    }
+
+    private fun isNightNow(): Boolean {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return hour >= 22 || hour < 6
     }
 
     private fun updateMapIfNeeded() {
@@ -187,15 +271,23 @@ class TripActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatDuration(ms: Long): String {
-        val s = ms / 1000
-        val h = s / 3600
-        val m = (s % 3600) / 60
-        val sec = s % 60
-        return if (h > 0) {
-            String.format(Locale.US, "%d:%02d:%02d", h, m, sec)
+    private fun formatDuration(ms: Long, forceHours: Boolean): String {
+        val totalSec = ms / 1000
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (forceHours || h > 0) {
+            String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
         } else {
-            String.format(Locale.US, "%02d:%02d", m, sec)
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    private fun formatNum(v: Double): String {
+        return if (v % 1.0 == 0.0) {
+            v.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", v)
         }
     }
 

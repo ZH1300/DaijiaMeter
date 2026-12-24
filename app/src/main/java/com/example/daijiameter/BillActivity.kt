@@ -3,8 +3,12 @@ package com.example.daijiameter
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
+import android.view.MenuItem
+import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -27,6 +31,7 @@ import java.util.UUID
 class BillActivity : AppCompatActivity() {
 
     private lateinit var template: Template
+    private lateinit var toolbar: MaterialToolbar
     private var gpsKm: Double = 0.0
     private var durationMs: Long = 0L
 
@@ -34,32 +39,38 @@ class BillActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_bill)
 
-        findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener {
-            finish()
+        toolbar = findViewById(R.id.toolbar)
+        toolbar.setNavigationOnClickListener { finish() }
+        toolbar.setOnMenuItemClickListener { item: MenuItem ->
+            if (item.itemId == R.id.action_share) {
+                shareBill()
+                true
+            } else {
+                false
+            }
         }
 
         template = TemplateStore.load(this)
         gpsKm = TrackingManager.gpsKm
         durationMs = TrackingManager.elapsedMs()
+        val waitMinInit = TrackingManager.waitMillis / 60000.0
+
+        findViewById<TextView>(R.id.tvBillKmSummary).text =
+            String.format(Locale.US, "%.1f 公里", gpsKm)
+        findViewById<TextView>(R.id.tvBillDuration).text =
+            formatDuration(durationMs)
+        findViewById<TextView>(R.id.tvBillWait).text =
+            formatDuration(TrackingManager.waitMillis)
 
         findViewById<EditText>(R.id.etCorrectedKm).setText(
             String.format(Locale.US, "%.2f", gpsKm)
         )
         findViewById<EditText>(R.id.etWaitMin).setText(
-            String.format(Locale.US, "%.1f", TrackingManager.waitMillis / 60000.0)
+            String.format(Locale.US, "%.1f", waitMinInit)
         )
         findViewById<EditText>(R.id.etExtraFee).setText("0")
         findViewById<EditText>(R.id.etDiscount).setText("0")
-        findViewById<MaterialSwitch>(R.id.cbNight).isChecked = isNightNow()
-
-        findViewById<TextView>(R.id.tvGpsKmInfo).text =
-            String.format(
-                Locale.US,
-                "GPS 里程 %.2f km · 时长 %s · 等候 %.1f 分钟",
-                gpsKm,
-                formatDuration(durationMs),
-                TrackingManager.waitMillis / 60000.0
-            )
+        findViewById<MaterialSwitch>(R.id.cbNight).isChecked = isNightNow() && template.nightEnabled
 
         findViewById<MaterialButton>(R.id.btnCompute).setOnClickListener {
             computeAndShow()
@@ -69,6 +80,11 @@ class BillActivity : AppCompatActivity() {
         }
         findViewById<MaterialButton>(R.id.btnSave).setOnClickListener {
             saveOrder()
+        }
+        findViewById<MaterialButton>(R.id.btnReset).setOnClickListener {
+            TrackingManager.reset()
+            startActivity(Intent(this, TripActivity::class.java))
+            finish()
         }
 
         computeAndShow()
@@ -121,8 +137,110 @@ class BillActivity : AppCompatActivity() {
         val input = computeAll()
         findViewById<TextView>(R.id.tvTotalBig).text =
             String.format(Locale.US, "¥ %.2f", input.breakdown.total)
-        findViewById<TextView>(R.id.tvBreakdown).text = formatBreakdown(input)
+        findViewById<TextView>(R.id.tvBillKmSummary).text =
+            String.format(Locale.US, "%.1f 公里", input.correctedKm)
+        findViewById<TextView>(R.id.tvBreakdownRaw).text = formatBreakdown(input)
+        renderBreakdownRows(input)
         return input
+    }
+
+    private fun renderBreakdownRows(input: BillInput) {
+        val container = findViewById<LinearLayout>(R.id.breakdownContainer)
+        container.removeAllViews()
+
+        val b = input.breakdown
+        val overKm = (input.correctedKm - template.startKm).coerceAtLeast(0.0)
+
+        addBreakdownRow(
+            container,
+            "起步价（${formatNum(template.startKm)} 公里）",
+            String.format(Locale.US, "¥%.2f", b.start)
+        )
+        addBreakdownRow(
+            container,
+            String.format(
+                Locale.US,
+                "超出里程费（%.1f 公里 × ¥%.2f）",
+                overKm,
+                template.kmPrice
+            ),
+            String.format(Locale.US, "¥%.2f", b.kmFee)
+        )
+        val extraWaitMin = (input.waitMin - template.freeWaitMin).coerceAtLeast(0.0)
+        addBreakdownRow(
+            container,
+            String.format(
+                Locale.US,
+                "等候费（%.1f 分钟 × ¥%.2f）",
+                extraWaitMin,
+                template.waitPricePerMin
+            ),
+            String.format(Locale.US, "¥%.2f", b.waitFee)
+        )
+
+        if (b.nightFee > 0.0) {
+            addBreakdownRow(
+                container,
+                "夜间加价",
+                String.format(Locale.US, "¥%.2f", b.nightFee)
+            )
+        }
+        if (b.longTripFee > 0.0) {
+            addBreakdownRow(
+                container,
+                "远途返程费",
+                String.format(Locale.US, "¥%.2f", b.longTripFee)
+            )
+        }
+        if (b.extraFee > 0.0) {
+            addBreakdownRow(
+                container,
+                "路桥/停车等额外费",
+                String.format(Locale.US, "¥%.2f", b.extraFee)
+            )
+        }
+        if (b.discount > 0.0) {
+            addBreakdownRow(
+                container,
+                "优惠/抹零",
+                String.format(Locale.US, "-¥%.2f", b.discount)
+            )
+        }
+    }
+
+    private fun addBreakdownRow(container: LinearLayout, left: String, right: String) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+
+        val tvLeft = TextView(this).apply {
+            text = left
+            textSize = 14f
+            setTextColor(getColor(R.color.text_secondary))
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        }
+
+        val tvRight = TextView(this).apply {
+            text = right
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+        }
+
+        row.addView(tvLeft)
+        row.addView(tvRight)
+        container.addView(row)
     }
 
     private fun formatBreakdown(input: BillInput): String {
@@ -201,18 +319,31 @@ class BillActivity : AppCompatActivity() {
             track = track
         )
         OrderStore.append(this, record)
-        Toast.makeText(this, "已保存到历史订单", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "已保存到历史记录", Toast.LENGTH_SHORT).show()
+        TrackingManager.reset()
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        })
+        finish()
     }
 
     private fun formatDuration(ms: Long): String {
-        val s = ms / 1000
-        val h = s / 3600
-        val m = (s % 3600) / 60
-        val sec = s % 60
-        return if (h > 0) {
-            String.format(Locale.US, "%d:%02d:%02d", h, m, sec)
+        val totalSec = ms / 1000
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+    }
+
+    private fun formatNum(v: Double): String {
+        return if (v % 1.0 == 0.0) {
+            v.toInt().toString()
         } else {
-            String.format(Locale.US, "%02d:%02d", m, sec)
+            String.format(Locale.US, "%.1f", v)
         }
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
     }
 }
