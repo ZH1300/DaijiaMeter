@@ -18,8 +18,34 @@ data class OrderRecord(
     val total: Double,
     val breakdownText: String,
     val template: Template,
-    val track: List<TrackPoint>
+    val track: List<TrackPoint>,
+    val startLat: Double = 0.0,
+    val startLng: Double = 0.0,
+    val endLat: Double = 0.0,
+    val endLng: Double = 0.0,
+    val rawTrackCount: Int = 0
 ) {
+    fun hasStart(): Boolean =
+        effectiveStartLat() != 0.0 || effectiveStartLng() != 0.0
+
+    fun hasEnd(): Boolean =
+        effectiveEndLat() != 0.0 || effectiveEndLng() != 0.0
+
+    fun effectiveStartLat(): Double =
+        if (startLat != 0.0 || startLng != 0.0) startLat else track.firstOrNull()?.lat ?: 0.0
+
+    fun effectiveStartLng(): Double =
+        if (startLat != 0.0 || startLng != 0.0) startLng else track.firstOrNull()?.lng ?: 0.0
+
+    fun effectiveEndLat(): Double =
+        if (endLat != 0.0 || endLng != 0.0) endLat else track.lastOrNull()?.lat ?: 0.0
+
+    fun effectiveEndLng(): Double =
+        if (endLat != 0.0 || endLng != 0.0) endLng else track.lastOrNull()?.lng ?: 0.0
+
+    fun effectiveRawTrackCount(): Int =
+        if (rawTrackCount > 0) rawTrackCount else track.size
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("createdAt", createdAt)
@@ -34,6 +60,11 @@ data class OrderRecord(
         put("total", total)
         put("breakdownText", breakdownText)
         put("template", template.toJson())
+        put("startLat", startLat)
+        put("startLng", startLng)
+        put("endLat", endLat)
+        put("endLng", endLng)
+        put("rawTrackCount", rawTrackCount)
         val arr = JSONArray()
         for (p in track) {
             arr.put(JSONArray().put(p.lat).put(p.lng).put(p.ts))
@@ -56,6 +87,26 @@ data class OrderRecord(
                     )
                 )
             }
+            val firstTrack = track.firstOrNull()
+            val lastTrack = track.lastOrNull()
+
+            val sLatRaw = o.optDouble("startLat", Double.NaN)
+            val sLngRaw = o.optDouble("startLng", Double.NaN)
+            val eLatRaw = o.optDouble("endLat", Double.NaN)
+            val eLngRaw = o.optDouble("endLng", Double.NaN)
+
+            val hasStoredStart = !sLatRaw.isNaN() && !sLngRaw.isNaN()
+            val hasStoredEnd = !eLatRaw.isNaN() && !eLngRaw.isNaN()
+
+            val startLat = if (hasStoredStart) sLatRaw else (firstTrack?.lat ?: 0.0)
+            val startLng = if (hasStoredStart) sLngRaw else (firstTrack?.lng ?: 0.0)
+            val endLat = if (hasStoredEnd) eLatRaw else (lastTrack?.lat ?: 0.0)
+            val endLng = if (hasStoredEnd) eLngRaw else (lastTrack?.lng ?: 0.0)
+
+            val rawCount = o.optInt("rawTrackCount", 0).let {
+                if (it > 0) it else track.size
+            }
+
             return OrderRecord(
                 id = o.optString("id"),
                 createdAt = o.optLong("createdAt"),
@@ -70,7 +121,12 @@ data class OrderRecord(
                 total = o.optDouble("total", 0.0),
                 breakdownText = o.optString("breakdownText", ""),
                 template = template,
-                track = track
+                track = track,
+                startLat = startLat,
+                startLng = startLng,
+                endLat = endLat,
+                endLng = endLng,
+                rawTrackCount = rawCount
             )
         }
     }

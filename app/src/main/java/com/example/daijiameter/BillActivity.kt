@@ -23,6 +23,7 @@ import com.example.daijiameter.util.BillRenderer
 import com.example.daijiameter.util.GeoUtils
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.Calendar
 import java.util.Locale
@@ -56,7 +57,7 @@ class BillActivity : AppCompatActivity() {
         val waitMinInit = TrackingManager.waitMillis / 60000.0
 
         findViewById<TextView>(R.id.tvBillKmSummary).text =
-            String.format(Locale.US, "%.1f 公里", gpsKm)
+            String.format(Locale.US, "%.2f 公里", gpsKm)
         findViewById<TextView>(R.id.tvBillDuration).text =
             formatDuration(durationMs)
         findViewById<TextView>(R.id.tvBillWait).text =
@@ -138,7 +139,7 @@ class BillActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvTotalBig).text =
             String.format(Locale.US, "¥ %.2f", input.breakdown.total)
         findViewById<TextView>(R.id.tvBillKmSummary).text =
-            String.format(Locale.US, "%.1f 公里", input.correctedKm)
+            String.format(Locale.US, "%.2f 公里", input.correctedKm)
         findViewById<TextView>(R.id.tvBreakdownRaw).text = formatBreakdown(input)
         renderBreakdownRows(input)
         return input
@@ -150,65 +151,76 @@ class BillActivity : AppCompatActivity() {
 
         val b = input.breakdown
         val overKm = (input.correctedKm - template.startKm).coerceAtLeast(0.0)
+        val extraWaitMin = (input.waitMin - template.freeWaitMin).coerceAtLeast(0.0)
 
         addBreakdownRow(
             container,
-            "起步价（${formatNum(template.startKm)} 公里）",
-            String.format(Locale.US, "¥%.2f", b.start)
+            "起步价（含 ${formatNum(template.startKm)} 公里）",
+            String.format(Locale.US, "¥ %.2f", b.start)
         )
         addBreakdownRow(
             container,
             String.format(
                 Locale.US,
-                "超出里程费（%.1f 公里 × ¥%.2f）",
+                "超出里程费（%.2f 公里 × ¥%.2f）",
                 overKm,
                 template.kmPrice
             ),
-            String.format(Locale.US, "¥%.2f", b.kmFee)
+            String.format(Locale.US, "¥ %.2f", b.kmFee)
         )
-        val extraWaitMin = (input.waitMin - template.freeWaitMin).coerceAtLeast(0.0)
         addBreakdownRow(
             container,
             String.format(
                 Locale.US,
-                "等候费（%.1f 分钟 × ¥%.2f）",
+                "等候费（超出 %.1f 分钟 × ¥%.2f）",
                 extraWaitMin,
                 template.waitPricePerMin
             ),
-            String.format(Locale.US, "¥%.2f", b.waitFee)
+            String.format(Locale.US, "¥ %.2f", b.waitFee)
         )
 
         if (b.nightFee > 0.0) {
             addBreakdownRow(
                 container,
                 "夜间加价",
-                String.format(Locale.US, "¥%.2f", b.nightFee)
+                String.format(Locale.US, "¥ %.2f", b.nightFee)
             )
         }
         if (b.longTripFee > 0.0) {
             addBreakdownRow(
                 container,
                 "远途返程费",
-                String.format(Locale.US, "¥%.2f", b.longTripFee)
+                String.format(Locale.US, "¥ %.2f", b.longTripFee)
             )
         }
         if (b.extraFee > 0.0) {
             addBreakdownRow(
                 container,
                 "路桥/停车等额外费",
-                String.format(Locale.US, "¥%.2f", b.extraFee)
+                String.format(Locale.US, "¥ %.2f", b.extraFee)
             )
         }
         if (b.discount > 0.0) {
             addBreakdownRow(
                 container,
                 "优惠/抹零",
-                String.format(Locale.US, "-¥%.2f", b.discount)
+                String.format(Locale.US, "-¥ %.2f", b.discount)
             )
         }
     }
 
     private fun addBreakdownRow(container: LinearLayout, left: String, right: String) {
+        val colorPrimaryText = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOnSurface,
+            0xFF221A15.toInt()
+        )
+        val colorSecondaryText = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOnSurfaceVariant,
+            0xFF5E534C.toInt()
+        )
+
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -223,7 +235,8 @@ class BillActivity : AppCompatActivity() {
         val tvLeft = TextView(this).apply {
             text = left
             textSize = 14f
-            setTextColor(getColor(R.color.text_secondary))
+            maxLines = 2
+            setTextColor(colorSecondaryText)
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -235,7 +248,14 @@ class BillActivity : AppCompatActivity() {
             text = right
             textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.text_primary))
+            setTextColor(colorPrimaryText)
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(10)
+            }
         }
 
         row.addView(tvLeft)
@@ -263,21 +283,49 @@ class BillActivity : AppCompatActivity() {
 
     private fun shareBill() {
         val input = computeAndShow()
-        val lines = listOf(
-            String.format(Locale.US, "GPS里程：%.2f km", gpsKm),
-            String.format(Locale.US, "计费里程：%.2f km", input.correctedKm),
-            "时长：${formatDuration(durationMs)}",
-            String.format(Locale.US, "等候：%.1f 分钟", input.waitMin),
-            String.format(Locale.US, "起步价：%.2f", input.breakdown.start),
-            String.format(Locale.US, "里程费：%.2f", input.breakdown.kmFee),
-            String.format(Locale.US, "等候费：%.2f", input.breakdown.waitFee),
-            String.format(Locale.US, "夜间加价：%.2f", input.breakdown.nightFee),
-            String.format(Locale.US, "远途费：%.2f", input.breakdown.longTripFee),
-            String.format(Locale.US, "路桥/其他：%.2f", input.breakdown.extraFee),
-            String.format(Locale.US, "优惠：-%.2f", input.breakdown.discount)
-        )
+        val rawTrack = TrackingManager.trackSnapshot()
+        val lastKnown = TrackingManager.lastPosition
+        val startPoint = rawTrack.firstOrNull() ?: lastKnown
+        val endPoint = rawTrack.lastOrNull() ?: lastKnown
 
-        val track = GeoUtils.simplify(TrackingManager.trackSnapshot(), 0.01)
+        val lines = mutableListOf<String>()
+        if (startPoint != null) {
+            lines.add(
+                String.format(
+                    Locale.US,
+                    "起点：%.5f, %.5f",
+                    startPoint.lat,
+                    startPoint.lng
+                )
+            )
+        }
+        if (endPoint != null) {
+            lines.add(
+                String.format(
+                    Locale.US,
+                    "终点：%.5f, %.5f",
+                    endPoint.lat,
+                    endPoint.lng
+                )
+            )
+        }
+        lines.add(String.format(Locale.US, "GPS里程：%.2f km", gpsKm))
+        lines.add(String.format(Locale.US, "计费里程：%.2f km", input.correctedKm))
+        lines.add("时长：${formatDuration(durationMs)}")
+        lines.add(String.format(Locale.US, "等候：%.1f 分钟", input.waitMin))
+        lines.add(String.format(Locale.US, "起步价：%.2f", input.breakdown.start))
+        lines.add(String.format(Locale.US, "里程费：%.2f", input.breakdown.kmFee))
+        lines.add(String.format(Locale.US, "等候费：%.2f", input.breakdown.waitFee))
+        lines.add(String.format(Locale.US, "夜间加价：%.2f", input.breakdown.nightFee))
+        lines.add(String.format(Locale.US, "远途费：%.2f", input.breakdown.longTripFee))
+        lines.add(String.format(Locale.US, "路桥/其他：%.2f", input.breakdown.extraFee))
+        lines.add(String.format(Locale.US, "优惠：-%.2f", input.breakdown.discount))
+
+        var track = GeoUtils.simplify(rawTrack, 0.01)
+        if (track.isEmpty() && lastKnown != null) {
+            track = listOf(lastKnown)
+        }
+
         val file = BillRenderer.render(
             context = this,
             title = "代驾行程账单",
@@ -300,7 +348,16 @@ class BillActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val endTime = TrackingManager.endTime.takeIf { it > 0 } ?: now
         val startTime = TrackingManager.startTime.takeIf { it > 0 } ?: (endTime - durationMs)
-        val track = GeoUtils.simplify(TrackingManager.trackSnapshot(), 0.01)
+
+        val rawTrack = TrackingManager.trackSnapshot()
+        val lastKnown = TrackingManager.lastPosition
+        val startPoint = rawTrack.firstOrNull() ?: lastKnown
+        val endPoint = rawTrack.lastOrNull() ?: lastKnown
+
+        var simplifiedTrack = GeoUtils.simplify(rawTrack, 0.01)
+        if (simplifiedTrack.isEmpty() && lastKnown != null) {
+            simplifiedTrack = listOf(lastKnown)
+        }
 
         val record = OrderRecord(
             id = UUID.randomUUID().toString(),
@@ -316,7 +373,12 @@ class BillActivity : AppCompatActivity() {
             total = input.breakdown.total,
             breakdownText = formatBreakdown(input),
             template = template,
-            track = track
+            track = simplifiedTrack,
+            startLat = startPoint?.lat ?: 0.0,
+            startLng = startPoint?.lng ?: 0.0,
+            endLat = endPoint?.lat ?: 0.0,
+            endLng = endPoint?.lng ?: 0.0,
+            rawTrackCount = rawTrack.size.coerceAtLeast(simplifiedTrack.size)
         )
         OrderStore.append(this, record)
         Toast.makeText(this, "已保存到历史记录", Toast.LENGTH_SHORT).show()

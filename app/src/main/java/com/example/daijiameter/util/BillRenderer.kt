@@ -50,7 +50,7 @@ object BillRenderer {
         paint.color = Color.parseColor("#574F49")
         paint.textSize = 30f
         paint.isFakeBoldText = false
-        canvas.drawText("代驾私单计价凭证 · 本地离线生成", 88f, 186f, paint)
+        canvas.drawText("代驾计价凭证 · 本地离线生成", 88f, 186f, paint)
 
         // 明细卡片
         val detailTop = 276f

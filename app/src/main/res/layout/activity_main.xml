@@ -77,12 +77,14 @@
                         android:id="@+id/btnStart"
                         android:layout_width="match_parent"
                         android:layout_height="60dp"
+                        android:maxLines="1"
                         android:text="开始计费"
                         android:textSize="18sp"
                         android:textStyle="bold"
                         app:cornerRadius="18dp"
                         app:icon="@drawable/ic_play"
                         app:iconGravity="textStart"
+                        app:iconPadding="8dp"
                         app:iconSize="24dp" />
 
                     <LinearLayout
@@ -120,7 +122,6 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 行程进行中实时状态卡片，点击返回计费页 -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardLiveStatus"
                 android:layout_width="match_parent"
@@ -157,9 +158,11 @@
 
                         <TextView
                             android:id="@+id/tvLiveInfo"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
+                            android:lineSpacingExtra="2dp"
+                            android:maxLines="2"
                             android:textColor="?attr/colorOnPrimaryContainer"
                             android:textSize="13sp" />
                     </LinearLayout>
@@ -167,6 +170,7 @@
                     <ImageView
                         android:layout_width="22dp"
                         android:layout_height="22dp"
+                        android:layout_marginStart="8dp"
                         android:contentDescription="返回计费"
                         android:src="@drawable/ic_arrow_right"
                         app:tint="?attr/colorOnPrimaryContainer" />
@@ -188,8 +192,9 @@
 
                     <TextView
                         android:id="@+id/tvTemplateName"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:lineSpacingExtra="2dp"
                         android:text="当前计价模板"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="15sp"
@@ -200,7 +205,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:lineSpacingExtra="3dp"
+                        android:lineSpacingExtra="4dp"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
                 </LinearLayout>

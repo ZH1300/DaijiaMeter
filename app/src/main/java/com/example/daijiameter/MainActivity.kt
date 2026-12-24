@@ -100,11 +100,19 @@ class MainActivity : AppCompatActivity() {
         currentTemplate = TemplateStore.load(this)
         val t = currentTemplate
         findViewById<TextView>(R.id.tvTemplateName).text =
-            "${t.name} · 起步 ${formatNum(t.startPrice)} 元 / ${formatNum(t.startKm)} km"
-        findViewById<TextView>(R.id.tvTemplateDetail).text =
-            "里程 ${formatNum(t.kmPrice)} 元/km · 免费等候 ${formatNum(t.freeWaitMin)} 分钟 · 等候 ${formatNum(t.waitPricePerMin)} 元/分\n" +
-                "夜间加价 ${if (t.nightEnabled) "${formatNum(t.nightSurcharge)} 元" else "未启用"} · " +
-                "远途 ${if (t.longTripEnabled) "超 ${formatNum(t.longTripThresholdKm)}km 每 10km +${formatNum(t.longTripPricePer10Km)} 元" else "未启用"}"
+            "${t.name} · 起步 ${formatNum(t.startPrice)} 元（含 ${formatNum(t.startKm)} 公里）"
+        findViewById<TextView>(R.id.tvTemplateDetail).text = buildString {
+            append("里程 ${formatNum(t.kmPrice)} 元/公里 · 免费等候 ${formatNum(t.freeWaitMin)} 分钟 · 等候 ${formatNum(t.waitPricePerMin)} 元/分钟\n")
+            append("夜间加价：${if (t.nightEnabled) "${formatNum(t.nightSurcharge)} 元/单" else "未启用"}\n")
+            append(
+                "远途返程：${
+                    if (t.longTripEnabled)
+                        "超 ${formatNum(t.longTripThresholdKm)} 公里后每 10 公里 +${formatNum(t.longTripPricePer10Km)} 元"
+                    else
+                        "未启用"
+                }"
+            )
+        }
 
         refreshRunningState()
         handler.removeCallbacks(ticker)
@@ -145,13 +153,14 @@ class MainActivity : AppCompatActivity() {
             tvLiveTitle.text = if (paused) "行程已暂停" else "行程计费中"
             tvLiveInfo.text = String.format(
                 Locale.US,
-                "里程 %.2f km · 时长 %s · 预计 ¥%.2f",
+                "里程 %.2f 公里 · 时长 %s\n预计费用 ¥%.2f（未含附加费）",
                 km,
                 formatDuration(TrackingManager.elapsedMs()),
                 estimate.total
             )
 
             btnStart.text = if (paused) "已暂停 · 返回计费" else "计费中 · 返回计费"
+            btnStart.textSize = 17f
             btnStart.setIconResource(if (paused) R.drawable.ic_play else R.drawable.ic_car)
             btnStart.backgroundTintList = ColorStateList.valueOf(
                 if (paused) amberColor else primaryColor
@@ -159,6 +168,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             cardLiveStatus.visibility = View.GONE
             btnStart.text = "开始计费"
+            btnStart.textSize = 18f
             btnStart.setIconResource(R.drawable.ic_play)
             btnStart.backgroundTintList = ColorStateList.valueOf(primaryColor)
         }

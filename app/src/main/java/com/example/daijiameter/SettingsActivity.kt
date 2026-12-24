@@ -4,7 +4,6 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -51,25 +50,25 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         findViewById<LinearLayout>(R.id.rowStartPrice).setOnClickListener {
-            editNumber("起步价（元）", "请输入每次代驾的起步价", template.startPrice) { v ->
+            editNumber("起步价（元）", "每次代驾的基础起步费用") { v ->
                 template.startPrice = v
                 saveTemplate()
             }
         }
         findViewById<LinearLayout>(R.id.rowStartKm).setOnClickListener {
-            editNumber("起步含公里（km）", "请输入起步价包含的公里数", template.startKm) { v ->
+            editNumber("起步含公里（km）", "起步价包含的行驶公里数") { v ->
                 template.startKm = v
                 saveTemplate()
             }
         }
         findViewById<LinearLayout>(R.id.rowKmPrice).setOnClickListener {
-            editNumber("超出后单价（元/公里）", "请输入超出起步里程后的每公里单价", template.kmPrice) { v ->
+            editNumber("超出后单价（元/公里）", "超出起步里程后的每公里单价") { v ->
                 template.kmPrice = v
                 saveTemplate()
             }
         }
         findViewById<LinearLayout>(R.id.rowWaitPrice).setOnClickListener {
-            editNumber("等候费（元/分钟）", "请输入超出免费等候后的每分钟费用", template.waitPricePerMin) { v ->
+            editNumber("等候费（元/分钟）", "超出免费等候后的每分钟费用") { v ->
                 template.waitPricePerMin = v
                 saveTemplate()
             }
@@ -108,21 +107,21 @@ class SettingsActivity : AppCompatActivity() {
             "${formatNum(template.waitPricePerMin)} 元/分钟"
 
         val nightText = if (template.nightEnabled) {
-            "夜间 ${formatNum(template.nightSurcharge)} 元"
+            "夜间 +${formatNum(template.nightSurcharge)} 元"
         } else {
             "夜间未启用"
         }
         val longTripText = if (template.longTripEnabled) {
-            "超 ${formatNum(template.longTripThresholdKm)}km +${formatNum(template.longTripPricePer10Km)}/10km"
+            "远途超 ${formatNum(template.longTripThresholdKm)} 公里每 10 公里 +${formatNum(template.longTripPricePer10Km)} 元"
         } else {
             "远途未启用"
         }
-        findViewById<TextView>(R.id.tvNightAndLongTrip).text = "$nightText · $longTripText"
+        findViewById<TextView>(R.id.tvNightAndLongTrip).text = "$nightText\n$longTripText"
     }
 
     private fun editNumber(
         title: String,
-        hint: String,
+        helper: String,
         current: Double,
         onSaved: (Double) -> Unit
     ) {
@@ -130,7 +129,8 @@ class SettingsActivity : AppCompatActivity() {
         val til = view.findViewById<TextInputLayout>(R.id.tilEditNumber)
         val et = view.findViewById<TextInputEditText>(R.id.etEditNumber)
 
-        til.hint = hint
+        til.hint = title
+        til.helperText = helper
         et.setText(formatEditValue(current))
         et.setSelection(et.text?.length ?: 0)
 

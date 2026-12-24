@@ -1,6 +1,5 @@
 package com.example.daijiameter
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
@@ -15,12 +14,13 @@ import androidx.appcompat.app.AppCompatActivity
 import com.example.daijiameter.data.OrderRecord
 import com.example.daijiameter.data.OrderStore
 import com.example.daijiameter.fare.FareEngine
+import com.example.daijiameter.tracking.TrackingManager.TrackPoint
+import com.example.daijiameter.util.TrackPreviewView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 class HistoryActivity : AppCompatActivity() {
@@ -85,14 +85,47 @@ class HistoryActivity : AppCompatActivity() {
                     String.format(Locale.US, "¥%.2f", o.total)
                 itemView.findViewById<TextView>(R.id.tvOrderTime).text =
                     formatRelativeTime(o.createdAt)
+
                 val durationMin = ((o.endTime - o.startTime).coerceAtLeast(0L) / 60000L).toInt()
                 itemView.findViewById<TextView>(R.id.tvOrderSub).text =
                     String.format(
                         Locale.US,
-                        "%.1f 公里 · %d 分钟",
+                        "计费 %.1f 公里 · 行程 %d 分钟",
                         o.correctedKm,
                         durationMin
                     )
+
+                val startText = if (o.hasStart()) {
+                    String.format(
+                        Locale.US,
+                        "起：%.5f, %.5f",
+                        o.effectiveStartLat(),
+                        o.effectiveStartLng()
+                    )
+                } else {
+                    "起点：未记录"
+                }
+
+                val endText = if (o.hasEnd()) {
+                    String.format(
+                        Locale.US,
+                        "终：%.5f, %.5f",
+                        o.effectiveEndLat(),
+                        o.effectiveEndLng()
+                    )
+                } else {
+                    "终点：未记录"
+                }
+
+                itemView.findViewById<TextView>(R.id.tvOrderRouteStart).text = startText
+                itemView.findViewById<TextView>(R.id.tvOrderRouteEnd).text = endText
+                itemView.findViewById<TextView>(R.id.tvOrderTrackTag).text =
+                    if (o.track.isNotEmpty()) {
+                        "轨迹 ${o.effectiveRawTrackCount()} 点"
+                    } else {
+                        "无轨迹"
+                    }
+
                 itemView.setOnClickListener { showOrderDetail(o) }
                 container.addView(itemView)
             }
@@ -127,23 +160,63 @@ class HistoryActivity : AppCompatActivity() {
         val tvGpsKm = dialogView.findViewById<TextView>(R.id.tvDetailGpsKm)
         val tvBillKm = dialogView.findViewById<TextView>(R.id.tvDetailBillKm)
         val tvDuration = dialogView.findViewById<TextView>(R.id.tvDetailDuration)
-        val tvWaitPoints = dialogView.findViewById<TextView>(R.id.tvDetailWaitPoints)
+        val tvWait = dialogView.findViewById<TextView>(R.id.tvDetailWait)
+        val tvTrackCount = dialogView.findViewById<TextView>(R.id.tvDetailTrackCount)
+        val tvMode = dialogView.findViewById<TextView>(R.id.tvDetailMode)
+        val tvStart = dialogView.findViewById<TextView>(R.id.tvDetailStart)
+        val tvEnd = dialogView.findViewById<TextView>(R.id.tvDetailEnd)
+        val trackPreview = dialogView.findViewById<TrackPreviewView>(R.id.trackPreviewView)
+        val tvTrackSummary = dialogView.findViewById<TextView>(R.id.tvDetailTrackSummary)
         val breakdownContainer = dialogView.findViewById<LinearLayout>(R.id.detailBreakdownContainer)
 
         val dateStr = DateFormat.format("yyyy-MM-dd HH:mm", o.createdAt).toString()
         tvTotal.text = String.format(Locale.US, "¥ %.2f", o.total)
-        tvSubtitle.text = "$dateStr · 模板：${o.template.name}"
+        tvSubtitle.text = "$dateStr · 计价模板：${o.template.name}"
 
-        tvGpsKm.text = String.format(Locale.US, "%.2f km", o.gpsKm)
-        tvBillKm.text = String.format(Locale.US, "%.2f km", o.correctedKm)
+        tvGpsKm.text = String.format(Locale.US, "%.2f 公里", o.gpsKm)
+        tvBillKm.text = String.format(Locale.US, "%.2f 公里", o.correctedKm)
+
         val durationMs = (o.endTime - o.startTime).coerceAtLeast(0L)
         tvDuration.text = formatDuration(durationMs)
-        tvWaitPoints.text = String.format(
-            Locale.US,
-            "%.1f 分钟 / %d 点",
-            o.waitMin,
-            o.track.size
-        )
+        tvWait.text = String.format(Locale.US, "%.1f 分钟", o.waitMin)
+        tvTrackCount.text = "${o.effectiveRawTrackCount()} 点"
+        tvMode.text = if (o.night) "夜间时段" else "白天时段"
+
+        tvStart.text = if (o.hasStart()) {
+            String.format(
+                Locale.US,
+                "起点坐标：%.5f, %.5f",
+                o.effectiveStartLat(),
+                o.effectiveStartLng()
+            )
+        } else {
+            "起点：未记录有效坐标"
+        }
+
+        tvEnd.text = if (o.hasEnd()) {
+            String.format(
+                Locale.US,
+                "终点坐标：%.5f, %.5f",
+                o.effectiveEndLat(),
+                o.effectiveEndLng()
+            )
+        } else {
+            "终点：未记录有效坐标"
+        }
+
+        val previewPoints = buildPreviewPoints(o)
+        trackPreview.setTrack(previewPoints)
+
+        tvTrackSummary.text = when {
+            o.track.isNotEmpty() -> String.format(
+                Locale.US,
+                "已保留完整轨迹：原始采样 %d 个点，简化展示 %d 个点",
+                o.effectiveRawTrackCount(),
+                o.track.size
+            )
+            previewPoints.isNotEmpty() -> "仅保留起点与终点坐标，未保留中间轨迹点"
+            else -> "本单未记录到有效 GPS 轨迹"
+        }
 
         val b = FareEngine.calculate(
             template = o.template,
@@ -156,19 +229,31 @@ class HistoryActivity : AppCompatActivity() {
 
         breakdownContainer.removeAllViews()
         val overKm = (o.correctedKm - o.template.startKm).coerceAtLeast(0.0)
+        val extraWaitMin = (o.waitMin - o.template.freeWaitMin).coerceAtLeast(0.0)
+
         addRow(
             breakdownContainer,
-            "起步价（含 ${formatNum(o.template.startKm)} km）",
+            "起步价（含 ${formatNum(o.template.startKm)} 公里）",
             String.format(Locale.US, "¥ %.2f", b.start)
         )
         addRow(
             breakdownContainer,
-            String.format(Locale.US, "超出里程费（%.2f km × ¥%.2f）", overKm, o.template.kmPrice),
+            String.format(
+                Locale.US,
+                "超出里程费（%.2f 公里 × ¥%.2f）",
+                overKm,
+                o.template.kmPrice
+            ),
             String.format(Locale.US, "¥ %.2f", b.kmFee)
         )
         addRow(
             breakdownContainer,
-            "等候费（${formatNum(o.waitMin)} 分钟）",
+            String.format(
+                Locale.US,
+                "等候费（超出 %.1f 分钟 × ¥%.2f）",
+                extraWaitMin,
+                o.template.waitPricePerMin
+            ),
             String.format(Locale.US, "¥ %.2f", b.waitFee)
         )
         if (b.nightFee > 0.0) {
@@ -200,10 +285,43 @@ class HistoryActivity : AppCompatActivity() {
             )
         }
 
-        MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setView(dialogView)
             .setPositiveButton("关闭", null)
-            .show()
+            .create()
+
+        dialog.setOnShowListener {
+            val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+            dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+    }
+
+    private fun buildPreviewPoints(o: OrderRecord): List<TrackPoint> {
+        if (o.track.isNotEmpty()) return o.track
+
+        val list = mutableListOf<TrackPoint>()
+        if (o.hasStart()) {
+            list.add(
+                TrackPoint(
+                    lat = o.effectiveStartLat(),
+                    lng = o.effectiveStartLng(),
+                    ts = o.startTime
+                )
+            )
+        }
+        if (o.hasEnd()) {
+            val endPoint = TrackPoint(
+                lat = o.effectiveEndLat(),
+                lng = o.effectiveEndLng(),
+                ts = o.endTime
+            )
+            val last = list.lastOrNull()
+            if (last == null || last.lat != endPoint.lat || last.lng != endPoint.lng) {
+                list.add(endPoint)
+            }
+        }
+        return list
     }
 
     private fun addRow(container: LinearLayout, left: String, right: String) {
@@ -232,6 +350,7 @@ class HistoryActivity : AppCompatActivity() {
         val tvLeft = TextView(this).apply {
             text = left
             textSize = 14f
+            maxLines = 2
             setTextColor(colorSecondaryText)
             layoutParams = LinearLayout.LayoutParams(
                 0,
@@ -245,6 +364,13 @@ class HistoryActivity : AppCompatActivity() {
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorPrimaryText)
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(10)
+            }
         }
 
         row.addView(tvLeft)

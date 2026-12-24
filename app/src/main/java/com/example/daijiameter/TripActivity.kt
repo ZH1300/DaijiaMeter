@@ -56,9 +56,12 @@ class TripActivity : AppCompatActivity() {
 
         toolbar = findViewById(R.id.toolbar)
         toolbar.setNavigationOnClickListener {
-            // 返回首页但不停止行程，保留后台计费与轨迹
             if (TrackingManager.isRunning) {
-                Toast.makeText(this, "行程仍在计费中，可在首页点击「计费中」返回", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "行程仍在计费中，可在首页点击「计费中」返回",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             finish()
         }
@@ -125,7 +128,7 @@ class TripActivity : AppCompatActivity() {
     private fun bindRuleCard() {
         findViewById<TextView>(R.id.tvRuleTitle).text = "计费规则 · ${template.name}"
         findViewById<TextView>(R.id.tvRuleStart).text =
-            "起步价（前${formatNum(template.startKm)}公里）"
+            "起步价（含 ${formatNum(template.startKm)} 公里）"
         findViewById<TextView>(R.id.tvRuleStartPrice).text =
             "¥${formatNum(template.startPrice)}"
         findViewById<TextView>(R.id.tvRuleKmPrice).text =
@@ -163,7 +166,7 @@ class TripActivity : AppCompatActivity() {
             TrackingManager.start()
             TrackingManager.seedFromLastKnown(this)
             if (AppPrefs.isVoiceEnabled(this)) {
-                Toast.makeText(this, "开始计费", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "已开始计费，正在记录轨迹", Toast.LENGTH_SHORT).show()
             }
         }
         ContextCompat.startForegroundService(this, Intent(this, TrackingService::class.java))
@@ -185,7 +188,7 @@ class TripActivity : AppCompatActivity() {
         if (requestCode == REQ_LOCATION && hasLocationPermission()) {
             startTracking()
         } else if (requestCode == REQ_LOCATION) {
-            Toast.makeText(this, "需要定位权限才能记录里程", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "需要定位权限才能记录里程与轨迹", Toast.LENGTH_LONG).show()
             finish()
         }
     }
@@ -225,9 +228,9 @@ class TripActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvDuration).text =
             formatDuration(TrackingManager.elapsedMs(), forceHours = true)
         findViewById<TextView>(R.id.tvGpsKm).text =
-            String.format(Locale.US, "%.1f 公里", km)
+            String.format(Locale.US, "%.2f 公里", km)
         findViewById<TextView>(R.id.tvEstimateFare).text =
-            String.format(Locale.US, "¥%.1f", estimate.total)
+            String.format(Locale.US, "¥%.2f", estimate.total)
         findViewById<TextView>(R.id.tvWaitInfo).text =
             "等候时长：${formatDuration(TrackingManager.waitMillis, forceHours = false)}"
 
@@ -248,7 +251,7 @@ class TripActivity : AppCompatActivity() {
             btnPause.setIconResource(R.drawable.ic_pause)
             pauseMenuItem?.title = "暂停"
             val mode = if (TrackingManager.isWaiting) "等候计时中" else "GPS 轨迹记录中"
-            tvStatus.text = "$mode · 防漂移已拦截 ${TrackingManager.filteredDriftCount} 次"
+            tvStatus.text = "$mode · 已拦截漂移 ${TrackingManager.filteredDriftCount} 次"
         }
 
         updateMapIfNeeded()

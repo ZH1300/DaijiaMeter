@@ -29,7 +29,6 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- 计时器 + 状态 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -57,16 +56,18 @@
 
                 <TextView
                     android:id="@+id/tvStatus"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="GPS 轨迹记录中 · 防漂移校准已开启"
+                    android:gravity="center"
+                    android:lineSpacingExtra="2dp"
+                    android:maxLines="2"
+                    android:text="GPS 轨迹记录中 · 已拦截漂移 0 次"
                     android:textColor="?attr/colorPrimary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- 地图轨迹卡片（保留） -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -82,7 +83,6 @@
                     android:background="@android:color/transparent" />
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 行驶里程 + 预计费用 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -113,9 +113,10 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="0.0 公里"
+                            android:maxLines="1"
+                            android:text="0.00 公里"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="24sp"
+                            android:textSize="22sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -143,15 +144,15 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="¥0.0"
+                            android:maxLines="1"
+                            android:text="¥0.00"
                             android:textColor="?attr/colorPrimary"
-                            android:textSize="24sp"
+                            android:textSize="22sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 计费规则卡片 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -180,9 +181,11 @@
 
                         <TextView
                             android:id="@+id/tvRuleTitle"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:maxLines="2"
                             android:text="计费规则"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
@@ -199,7 +202,10 @@
                             android:id="@+id/tvRuleStart"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
+                            android:maxLines="2"
+                            android:text="起步价（含 5 公里）"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp" />
 
@@ -221,8 +227,9 @@
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:text="超出后（每公里）"
+                            android:text="超出里程（元/公里）"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp" />
 
@@ -244,8 +251,9 @@
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:text="等候费（每分钟）"
+                            android:text="等候费（元/分钟）"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp" />
 
@@ -260,7 +268,7 @@
 
                     <TextView
                         android:id="@+id/tvWaitInfo"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:text="等候时长：00:00"
@@ -269,7 +277,6 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 辅助操作 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
