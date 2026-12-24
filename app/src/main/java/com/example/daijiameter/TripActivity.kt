@@ -3,21 +3,29 @@ package com.example.daijiameter
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.webkit.WebView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.example.daijiameter.tracking.TrackingManager
 import com.example.daijiameter.tracking.TrackingService
+import com.example.daijiameter.util.TripMapRenderer
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
 
 class TripActivity : AppCompatActivity() {
+
+    private lateinit var mapView: WebView
+    private var lastMapPayload: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val updater = object : Runnable {
@@ -34,6 +42,8 @@ class TripActivity : AppCompatActivity() {
         findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener {
             finish()
         }
+
+        setupMap()
 
         findViewById<MaterialButton>(R.id.btnWait).setOnClickListener {
             if (TrackingManager.isWaiting) TrackingManager.stopWait() else TrackingManager.startWait()
@@ -54,6 +64,22 @@ class TripActivity : AppCompatActivity() {
         }
 
         ensureStarted()
+    }
+
+    private fun setupMap() {
+        mapView = findViewById(R.id.mapView)
+        mapView.setBackgroundColor(Color.TRANSPARENT)
+        mapView.settings.javaScriptEnabled = true
+        mapView.settings.domStorageEnabled = false
+        mapView.settings.allowFileAccess = false
+        mapView.settings.allowContentAccess = false
+        mapView.loadDataWithBaseURL(
+            "https://webrd01.is.autonavi.com/",
+            TripMapRenderer.HTML,
+            "text/html",
+            "utf-8",
+            null
+        )
     }
 
     private fun ensureStarted() {
@@ -107,6 +133,15 @@ class TripActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        try {
+            mapView.destroy()
+        } catch (e: Exception) {
+            // ignore
+        }
+        super.onDestroy()
+    }
+
     private fun refresh() {
         findViewById<TextView>(R.id.tvGpsKm).text =
             String.format(Locale.US, "%.2f km", TrackingManager.gpsKm)
@@ -117,12 +152,38 @@ class TripActivity : AppCompatActivity() {
 
         val btnWait = findViewById<MaterialButton>(R.id.btnWait)
         val tvStatus = findViewById<TextView>(R.id.tvStatus)
-        if (TrackingManager.isWaiting) {
-            btnWait.text = "结束等候"
-            tvStatus.text = "等候计时中"
-        } else {
-            btnWait.text = "开始等候"
-            tvStatus.text = "GPS 轨迹记录中"
+        val baseStatus = if (TrackingManager.isWaiting) "等候计时中" else "GPS 轨迹记录中"
+        tvStatus.text = baseStatus + " · 防漂移校准已开启（拦截漂移 " + TrackingManager.filteredDriftCount + " 次）"
+
+        btnWait.text = if (TrackingManager.isWaiting) "结束等候" else "开始等候"
+
+        updateMapIfNeeded()
+    }
+
+    private fun updateMapIfNeeded() {
+        val points = TrackingManager.mapTrackSnapshot()
+        val cur = TrackingManager.lastPosition
+
+        val arr = JSONArray()
+        for (p in points) {
+            arr.put(JSONArray().put(p.lat).put(p.lng))
+        }
+
+        val root = JSONObject().apply {
+            put("track", arr)
+            if (cur != null) {
+                put("current", JSONObject().put("lat", cur.lat).put("lng", cur.lng))
+                put("accuracy", cur.accuracy.toDouble())
+            } else {
+                put("current", JSONObject.NULL)
+                put("accuracy", 0.0)
+            }
+        }
+
+        val payload = root.toString()
+        if (payload != lastMapPayload) {
+            lastMapPayload = payload
+            mapView.evaluateJavascript("window.updateTrip(" + payload + ")", null)
         }
     }
 

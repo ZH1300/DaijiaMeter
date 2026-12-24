@@ -23,11 +23,15 @@ class TrackingService : Service() {
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             val acc = if (location.hasAccuracy()) location.accuracy else 999f
+            val speed = if (location.hasSpeed()) location.speed else -1f
+            val isGps = location.provider == LocationManager.GPS_PROVIDER
             TrackingManager.onLocation(
                 lat = location.latitude,
                 lng = location.longitude,
                 accuracy = acc,
-                ts = location.time
+                ts = location.time,
+                speedMps = speed,
+                isGps = isGps
             )
         }
     }
@@ -50,6 +54,8 @@ class TrackingService : Service() {
 
         if (!updatesRequested) {
             updatesRequested = true
+            seedFromLastKnown()
+
             try {
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
@@ -64,7 +70,7 @@ class TrackingService : Service() {
             try {
                 locationManager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
-                    3000L,
+                    5000L,
                     0f,
                     locationListener,
                     Looper.getMainLooper()
@@ -75,6 +81,24 @@ class TrackingService : Service() {
         }
 
         return START_STICKY
+    }
+
+    private fun seedFromLastKnown() {
+        try {
+            val now = System.currentTimeMillis()
+            val lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            val lastNet = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            val best = listOfNotNull(lastGps, lastNet)
+                .filter { now - it.time <= 60_000L }
+                .maxByOrNull { it.time }
+                ?: return
+            val acc = if (best.hasAccuracy()) best.accuracy else 30f
+            TrackingManager.seed(best.latitude, best.longitude, acc, best.time)
+        } catch (e: SecurityException) {
+            // 无权限时不做种子锚点
+        } catch (e: Exception) {
+            // ignore
+        }
     }
 
     override fun onDestroy() {
@@ -91,7 +115,7 @@ class TrackingService : Service() {
     private fun startForegroundCompat() {
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("代驾计价中")
-            .setContentText("正在记录 GPS 轨迹")
+            .setContentText("正在记录并校准 GPS 轨迹")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .build()
 
