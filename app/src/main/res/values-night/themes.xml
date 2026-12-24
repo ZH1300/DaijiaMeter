@@ -23,10 +23,12 @@
         <item name="colorOutline">@color/outline_dark</item>
         <item name="colorOutlineVariant">@color/outline_variant_dark</item>
         <item name="colorError">@color/error_dark</item>
+
         <item name="android:windowBackground">@color/surface_dark</item>
         <item name="android:statusBarColor">@color/surface_dark</item>
         <item name="android:navigationBarColor">@color/surface_dark</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="materialCardViewStyle">@style/Widget.Daijia.Card</item>
     </style>
 </resources>

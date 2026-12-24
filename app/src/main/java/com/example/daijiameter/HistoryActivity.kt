@@ -7,6 +7,7 @@ import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MenuItem
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,6 +16,7 @@ import com.example.daijiameter.data.OrderRecord
 import com.example.daijiameter.data.OrderStore
 import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
+import com.example.daijiameter.util.ReverseGeocoder
 import com.example.daijiameter.util.TrackPreviewView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -24,9 +26,14 @@ import java.util.Calendar
 import java.util.Locale
 
 class HistoryActivity : AppCompatActivity() {
+
+    private lateinit var listContainer: LinearLayout
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_history)
+
+        listContainer = findViewById(R.id.listContainer)
 
         val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
         toolbar.setNavigationOnClickListener { finish() }
@@ -55,13 +62,21 @@ class HistoryActivity : AppCompatActivity() {
                 else -> false
             }
         }
+    }
 
-        val container = findViewById<LinearLayout>(R.id.listContainer)
+    override fun onResume() {
+        super.onResume()
+        refreshList()
+    }
+
+    private fun refreshList() {
         val orders = OrderStore.load(this).sortedByDescending { it.createdAt }
 
         findViewById<TextView>(R.id.tvSummaryCount).text = "${orders.size} 单"
         findViewById<TextView>(R.id.tvSummaryTotal).text =
             String.format(Locale.US, "¥ %.2f", orders.sumOf { it.total })
+
+        listContainer.removeAllViews()
 
         if (orders.isEmpty()) {
             val tv = TextView(this).apply {
@@ -76,59 +91,72 @@ class HistoryActivity : AppCompatActivity() {
                     )
                 )
             }
-            container.addView(tv)
-        } else {
-            val inflater = LayoutInflater.from(this)
-            for (o in orders) {
-                val itemView = inflater.inflate(R.layout.item_order, container, false)
-                itemView.findViewById<TextView>(R.id.tvOrderTotal).text =
-                    String.format(Locale.US, "¥%.2f", o.total)
-                itemView.findViewById<TextView>(R.id.tvOrderTime).text =
-                    formatRelativeTime(o.createdAt)
+            listContainer.addView(tv)
+            return
+        }
 
-                val durationMin = ((o.endTime - o.startTime).coerceAtLeast(0L) / 60000L).toInt()
-                itemView.findViewById<TextView>(R.id.tvOrderSub).text =
-                    String.format(
-                        Locale.US,
-                        "计费 %.1f 公里 · 行程 %d 分钟",
-                        o.correctedKm,
-                        durationMin
-                    )
+        val inflater = LayoutInflater.from(this)
+        for (o in orders) {
+            val itemView = inflater.inflate(R.layout.item_order, listContainer, false)
 
-                val startText = if (o.hasStart()) {
-                    String.format(
-                        Locale.US,
-                        "起：%.5f, %.5f",
-                        o.effectiveStartLat(),
-                        o.effectiveStartLng()
-                    )
-                } else {
-                    "起点：未记录"
-                }
+            itemView.findViewById<TextView>(R.id.tvOrderTotal).text =
+                String.format(Locale.US, "¥%.2f", o.total)
+            itemView.findViewById<TextView>(R.id.tvOrderTime).text =
+                formatRelativeTime(o.createdAt)
 
-                val endText = if (o.hasEnd()) {
-                    String.format(
-                        Locale.US,
-                        "终：%.5f, %.5f",
-                        o.effectiveEndLat(),
-                        o.effectiveEndLng()
-                    )
-                } else {
-                    "终点：未记录"
-                }
+            val durationMin = ((o.endTime - o.startTime).coerceAtLeast(0L) / 60000L).toInt()
+            itemView.findViewById<TextView>(R.id.tvOrderSub).text =
+                String.format(
+                    Locale.US,
+                    "计费 %.1f 公里 · 行程 %d 分钟",
+                    o.correctedKm,
+                    durationMin
+                )
 
-                itemView.findViewById<TextView>(R.id.tvOrderRouteStart).text = startText
-                itemView.findViewById<TextView>(R.id.tvOrderRouteEnd).text = endText
-                itemView.findViewById<TextView>(R.id.tvOrderTrackTag).text =
-                    if (o.track.isNotEmpty()) {
-                        "轨迹 ${o.effectiveRawTrackCount()} 点"
-                    } else {
-                        "无轨迹"
-                    }
+            val sLat = o.effectiveStartLat()
+            val sLng = o.effectiveStartLng()
+            val eLat = o.effectiveEndLat()
+            val eLng = o.effectiveEndLng()
 
-                itemView.setOnClickListener { showOrderDetail(o) }
-                container.addView(itemView)
+            val sName = o.startName.ifBlank {
+                if (o.hasStart()) ReverseGeocoder.getCachedName(this, sLat, sLng) else ""
             }
+            val eName = o.endName.ifBlank {
+                if (o.hasEnd()) ReverseGeocoder.getCachedName(this, eLat, eLng) else ""
+            }
+
+            val tvStartName = itemView.findViewById<TextView>(R.id.tvOrderRouteStart)
+            val tvStartCoord = itemView.findViewById<TextView>(R.id.tvOrderStartCoord)
+            val tvEndName = itemView.findViewById<TextView>(R.id.tvOrderRouteEnd)
+            val tvEndCoord = itemView.findViewById<TextView>(R.id.tvOrderEndCoord)
+
+            if (o.hasStart()) {
+                tvStartName.text = if (sName.isNotBlank()) "起：$sName" else "起点：待解析地点"
+                tvStartCoord.text = ReverseGeocoder.formatCoord(sLat, sLng)
+                tvStartCoord.visibility = View.VISIBLE
+            } else {
+                tvStartName.text = "起点：未记录"
+                tvStartCoord.visibility = View.GONE
+            }
+
+            if (o.hasEnd()) {
+                tvEndName.text = if (eName.isNotBlank()) "终：$eName" else "终点：待解析地点"
+                tvEndCoord.text = ReverseGeocoder.formatCoord(eLat, eLng)
+                tvEndCoord.visibility = View.VISIBLE
+            } else {
+                tvEndName.text = "终点：未记录"
+                tvEndCoord.visibility = View.GONE
+            }
+
+            itemView.findViewById<TextView>(R.id.tvOrderTrackTag).text =
+                if (o.track.isNotEmpty()) {
+                    "轨迹 ${o.effectiveRawTrackCount()} 点"
+                } else {
+                    "无轨迹"
+                }
+
+            itemView.setOnClickListener { showOrderDetail(o) }
+            listContainer.addView(itemView)
         }
     }
 
@@ -136,7 +164,6 @@ class HistoryActivity : AppCompatActivity() {
         val intent = Intent(this, target)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(intent)
-        overridePendingTransition(0, 0)
         finish()
     }
 
@@ -147,7 +174,7 @@ class HistoryActivity : AppCompatActivity() {
             .setNegativeButton("取消", null)
             .setPositiveButton("清空") { _, _ ->
                 OrderStore.clear(this)
-                recreate()
+                refreshList()
             }
             .show()
     }
@@ -156,6 +183,7 @@ class HistoryActivity : AppCompatActivity() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_order_detail, null)
 
         val tvTotal = dialogView.findViewById<TextView>(R.id.tvDetailTotal)
+        val tvModeBadge = dialogView.findViewById<TextView>(R.id.tvDetailModeBadge)
         val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvDetailSubtitle)
         val tvGpsKm = dialogView.findViewById<TextView>(R.id.tvDetailGpsKm)
         val tvBillKm = dialogView.findViewById<TextView>(R.id.tvDetailBillKm)
@@ -163,8 +191,12 @@ class HistoryActivity : AppCompatActivity() {
         val tvWait = dialogView.findViewById<TextView>(R.id.tvDetailWait)
         val tvTrackCount = dialogView.findViewById<TextView>(R.id.tvDetailTrackCount)
         val tvMode = dialogView.findViewById<TextView>(R.id.tvDetailMode)
-        val tvStart = dialogView.findViewById<TextView>(R.id.tvDetailStart)
-        val tvEnd = dialogView.findViewById<TextView>(R.id.tvDetailEnd)
+
+        val tvStartName = dialogView.findViewById<TextView>(R.id.tvDetailStartName)
+        val tvStartCoord = dialogView.findViewById<TextView>(R.id.tvDetailStart)
+        val tvEndName = dialogView.findViewById<TextView>(R.id.tvDetailEndName)
+        val tvEndCoord = dialogView.findViewById<TextView>(R.id.tvDetailEnd)
+
         val trackPreview = dialogView.findViewById<TrackPreviewView>(R.id.trackPreviewView)
         val tvTrackSummary = dialogView.findViewById<TextView>(R.id.tvDetailTrackSummary)
         val breakdownContainer = dialogView.findViewById<LinearLayout>(R.id.detailBreakdownContainer)
@@ -172,6 +204,7 @@ class HistoryActivity : AppCompatActivity() {
         val dateStr = DateFormat.format("yyyy-MM-dd HH:mm", o.createdAt).toString()
         tvTotal.text = String.format(Locale.US, "¥ %.2f", o.total)
         tvSubtitle.text = "$dateStr · 计价模板：${o.template.name}"
+        tvModeBadge.text = if (o.night) "夜间时段" else "白天时段"
 
         tvGpsKm.text = String.format(Locale.US, "%.2f 公里", o.gpsKm)
         tvBillKm.text = String.format(Locale.US, "%.2f 公里", o.correctedKm)
@@ -179,29 +212,38 @@ class HistoryActivity : AppCompatActivity() {
         val durationMs = (o.endTime - o.startTime).coerceAtLeast(0L)
         tvDuration.text = formatDuration(durationMs)
         tvWait.text = String.format(Locale.US, "%.1f 分钟", o.waitMin)
-        tvTrackCount.text = "${o.effectiveRawTrackCount()} 点"
+        tvTrackCount.text = "${o.effectiveRawTrackCount()} 个点"
         tvMode.text = if (o.night) "夜间时段" else "白天时段"
 
-        tvStart.text = if (o.hasStart()) {
-            String.format(
-                Locale.US,
-                "起点坐标：%.5f, %.5f",
-                o.effectiveStartLat(),
-                o.effectiveStartLng()
-            )
-        } else {
-            "起点：未记录有效坐标"
+        val sLat = o.effectiveStartLat()
+        val sLng = o.effectiveStartLng()
+        val eLat = o.effectiveEndLat()
+        val eLng = o.effectiveEndLng()
+
+        var startName = o.startName
+        if (startName.isBlank() && o.hasStart()) {
+            startName = ReverseGeocoder.getCachedName(this, sLat, sLng)
         }
 
-        tvEnd.text = if (o.hasEnd()) {
-            String.format(
-                Locale.US,
-                "终点坐标：%.5f, %.5f",
-                o.effectiveEndLat(),
-                o.effectiveEndLng()
-            )
+        var endName = o.endName
+        if (endName.isBlank() && o.hasEnd()) {
+            endName = ReverseGeocoder.getCachedName(this, eLat, eLng)
+        }
+
+        if (o.hasStart()) {
+            tvStartName.text = if (startName.isNotBlank()) startName else "正在解析起点地点..."
+            tvStartCoord.text = ReverseGeocoder.formatCoord(sLat, sLng)
         } else {
-            "终点：未记录有效坐标"
+            tvStartName.text = "未记录起点"
+            tvStartCoord.text = "无坐标数据"
+        }
+
+        if (o.hasEnd()) {
+            tvEndName.text = if (endName.isNotBlank()) endName else "正在解析终点地点..."
+            tvEndCoord.text = ReverseGeocoder.formatCoord(eLat, eLng)
+        } else {
+            tvEndName.text = "未记录终点"
+            tvEndCoord.text = "无坐标数据"
         }
 
         val previewPoints = buildPreviewPoints(o)
@@ -210,12 +252,12 @@ class HistoryActivity : AppCompatActivity() {
         tvTrackSummary.text = when {
             o.track.isNotEmpty() -> String.format(
                 Locale.US,
-                "已保留完整轨迹：原始采样 %d 个点，简化展示 %d 个点",
+                "已保留轨迹：原始采样 %d 个点，展示 %d 个点",
                 o.effectiveRawTrackCount(),
                 o.track.size
             )
-            previewPoints.isNotEmpty() -> "仅保留起点与终点坐标，未保留中间轨迹点"
-            else -> "本单未记录到有效 GPS 轨迹"
+            previewPoints.isNotEmpty() -> "仅保留起终点坐标，无中间轨迹点"
+            else -> "本单未记录有效 GPS 轨迹"
         }
 
         val b = FareEngine.calculate(
@@ -233,24 +275,22 @@ class HistoryActivity : AppCompatActivity() {
 
         addRow(
             breakdownContainer,
-            "起步价（含 ${formatNum(o.template.startKm)} 公里）",
+            "起步价",
+            "含 ${formatNum(o.template.startKm)} 公里",
             String.format(Locale.US, "¥ %.2f", b.start)
         )
         addRow(
             breakdownContainer,
-            String.format(
-                Locale.US,
-                "超出里程费（%.2f 公里 × ¥%.2f）",
-                overKm,
-                o.template.kmPrice
-            ),
+            "超出里程费",
+            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, o.template.kmPrice),
             String.format(Locale.US, "¥ %.2f", b.kmFee)
         )
         addRow(
             breakdownContainer,
+            "等候费",
             String.format(
                 Locale.US,
-                "等候费（超出 %.1f 分钟 × ¥%.2f）",
+                "超出 %.1f 分钟 × ¥%.2f",
                 extraWaitMin,
                 o.template.waitPricePerMin
             ),
@@ -260,6 +300,7 @@ class HistoryActivity : AppCompatActivity() {
             addRow(
                 breakdownContainer,
                 "夜间加价",
+                null,
                 String.format(Locale.US, "¥ %.2f", b.nightFee)
             )
         }
@@ -267,6 +308,7 @@ class HistoryActivity : AppCompatActivity() {
             addRow(
                 breakdownContainer,
                 "远途返程费",
+                "超 ${formatNum(o.template.longTripThresholdKm)} 公里部分",
                 String.format(Locale.US, "¥ %.2f", b.longTripFee)
             )
         }
@@ -274,6 +316,7 @@ class HistoryActivity : AppCompatActivity() {
             addRow(
                 breakdownContainer,
                 "路桥/停车等额外费",
+                null,
                 String.format(Locale.US, "¥ %.2f", b.extraFee)
             )
         }
@@ -281,6 +324,7 @@ class HistoryActivity : AppCompatActivity() {
             addRow(
                 breakdownContainer,
                 "优惠/抹零",
+                null,
                 String.format(Locale.US, "-¥ %.2f", b.discount)
             )
         }
@@ -291,9 +335,51 @@ class HistoryActivity : AppCompatActivity() {
             .create()
 
         dialog.setOnShowListener {
-            val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+            val dm = resources.displayMetrics
+            val maxW = (420f * dm.density).toInt()
+            val minW = (280f * dm.density).toInt()
+            val width = minOf((dm.widthPixels * 0.92f).toInt(), maxW).coerceAtLeast(minW)
             dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+
+        dialog.setOnDismissListener {
+            if (!isFinishing && !isDestroyed) refreshList()
+        }
+
+        if (o.hasStart() && startName.isBlank()) {
+            ReverseGeocoder.resolve(this, sLat, sLng) { resolved ->
+                val finalName = resolved.ifBlank { "未知地点" }
+                if (dialog.isShowing && dialogView.isAttachedToWindow) {
+                    tvStartName.text = finalName
+                }
+                if (resolved.isNotBlank()) {
+                    OrderStore.updateLocationNames(
+                        applicationContext,
+                        o.id,
+                        startName = resolved,
+                        endName = null
+                    )
+                }
+            }
+        }
+
+        if (o.hasEnd() && endName.isBlank()) {
+            ReverseGeocoder.resolve(this, eLat, eLng) { resolved ->
+                val finalName = resolved.ifBlank { "未知地点" }
+                if (dialog.isShowing && dialogView.isAttachedToWindow) {
+                    tvEndName.text = finalName
+                }
+                if (resolved.isNotBlank()) {
+                    OrderStore.updateLocationNames(
+                        applicationContext,
+                        o.id,
+                        startName = null,
+                        endName = resolved
+                    )
+                }
+            }
+        }
+
         dialog.show()
     }
 
@@ -306,7 +392,8 @@ class HistoryActivity : AppCompatActivity() {
                 TrackPoint(
                     lat = o.effectiveStartLat(),
                     lng = o.effectiveStartLng(),
-                    ts = o.startTime
+                    ts = o.startTime,
+                    segmentStart = true
                 )
             )
         }
@@ -314,7 +401,8 @@ class HistoryActivity : AppCompatActivity() {
             val endPoint = TrackPoint(
                 lat = o.effectiveEndLat(),
                 lng = o.effectiveEndLng(),
-                ts = o.endTime
+                ts = o.endTime,
+                segmentStart = list.isEmpty()
             )
             val last = list.lastOrNull()
             if (last == null || last.lat != endPoint.lat || last.lng != endPoint.lng) {
@@ -324,7 +412,12 @@ class HistoryActivity : AppCompatActivity() {
         return list
     }
 
-    private fun addRow(container: LinearLayout, left: String, right: String) {
+    private fun addRow(
+        container: LinearLayout,
+        title: String,
+        formula: String?,
+        right: String
+    ) {
         val colorPrimaryText = MaterialColors.getColor(
             this,
             com.google.android.material.R.attr.colorOnSurface,
@@ -347,16 +440,35 @@ class HistoryActivity : AppCompatActivity() {
             }
         }
 
-        val tvLeft = TextView(this).apply {
-            text = left
-            textSize = 14f
-            maxLines = 2
-            setTextColor(colorSecondaryText)
+        val leftBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 1f
-            )
+            ).apply {
+                marginEnd = dp(12)
+            }
+        }
+
+        leftBox.addView(TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(colorPrimaryText)
+        })
+
+        if (!formula.isNullOrBlank()) {
+            leftBox.addView(TextView(this).apply {
+                text = formula
+                textSize = 12f
+                setTextColor(colorSecondaryText)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(2)
+                }
+            })
         }
 
         val tvRight = TextView(this).apply {
@@ -365,15 +477,16 @@ class HistoryActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorPrimaryText)
             gravity = Gravity.END
+            maxLines = 1
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginStart = dp(10)
+                minWidth = dp(76)
             }
         }
 
-        row.addView(tvLeft)
+        row.addView(leftBox)
         row.addView(tvRight)
         container.addView(row)
     }

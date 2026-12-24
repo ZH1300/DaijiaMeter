@@ -46,12 +46,8 @@ class MainActivity : AppCompatActivity() {
         tvLiveTitle = findViewById(R.id.tvLiveTitle)
         tvLiveInfo = findViewById(R.id.tvLiveInfo)
 
-        btnStart.setOnClickListener {
-            openTripOrResume()
-        }
-        cardLiveStatus.setOnClickListener {
-            openTripOrResume()
-        }
+        btnStart.setOnClickListener { openTripOrResume() }
+        cardLiveStatus.setOnClickListener { openTripOrResume() }
 
         findViewById<MaterialButton>(R.id.btnHistory).setOnClickListener {
             openTab(HistoryActivity::class.java)
@@ -91,7 +87,6 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(this, target)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(intent)
-        overridePendingTransition(0, 0)
         finish()
     }
 
@@ -106,10 +101,11 @@ class MainActivity : AppCompatActivity() {
             append("夜间加价：${if (t.nightEnabled) "${formatNum(t.nightSurcharge)} 元/单" else "未启用"}\n")
             append(
                 "远途返程：${
-                    if (t.longTripEnabled)
+                    if (t.longTripEnabled) {
                         "超 ${formatNum(t.longTripThresholdKm)} 公里后每 10 公里 +${formatNum(t.longTripPricePer10Km)} 元"
-                    else
+                    } else {
                         "未启用"
+                    }
                 }"
             )
         }
@@ -129,12 +125,28 @@ class MainActivity : AppCompatActivity() {
     private fun refreshRunningState() {
         val running = TrackingManager.isRunning
         val paused = TrackingManager.isPaused
-        val primaryColor = MaterialColors.getColor(
+        val template = TrackingManager.templateSnapshot ?: currentTemplate
+
+        val primary = MaterialColors.getColor(
             this,
             com.google.android.material.R.attr.colorPrimary,
-            0xFFD95E00.toInt()
+            0xFFC25100.toInt()
         )
-        val amberColor = getColor(R.color.brand_amber)
+        val onPrimary = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOnPrimary,
+            0xFFFFFFFF.toInt()
+        )
+        val primaryContainer = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorPrimaryContainer,
+            0xFFFFDCC4.toInt()
+        )
+        val onPrimaryContainer = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOnPrimaryContainer,
+            0xFF301400.toInt()
+        )
 
         if (running) {
             cardLiveStatus.visibility = View.VISIBLE
@@ -142,10 +154,10 @@ class MainActivity : AppCompatActivity() {
             val waitMin = TrackingManager.waitMillis / 60000.0
             val nightNow = isNightNow()
             val estimate = FareEngine.calculate(
-                template = currentTemplate,
+                template = template,
                 km = km,
                 waitMin = waitMin,
-                night = nightNow && currentTemplate.nightEnabled,
+                night = nightNow && template.nightEnabled,
                 extraFee = 0.0,
                 discount = 0.0
             )
@@ -159,19 +171,45 @@ class MainActivity : AppCompatActivity() {
                 estimate.total
             )
 
-            btnStart.text = if (paused) "已暂停 · 返回计费" else "计费中 · 返回计费"
-            btnStart.textSize = 17f
-            btnStart.setIconResource(if (paused) R.drawable.ic_play else R.drawable.ic_car)
-            btnStart.backgroundTintList = ColorStateList.valueOf(
-                if (paused) amberColor else primaryColor
-            )
+            if (paused) {
+                styleStartButton(
+                    text = "已暂停 · 返回计费",
+                    iconRes = R.drawable.ic_play,
+                    bgColor = primaryContainer,
+                    contentColor = onPrimaryContainer
+                )
+            } else {
+                styleStartButton(
+                    text = "计费中 · 返回计费",
+                    iconRes = R.drawable.ic_car,
+                    bgColor = primary,
+                    contentColor = onPrimary
+                )
+            }
         } else {
             cardLiveStatus.visibility = View.GONE
-            btnStart.text = "开始计费"
-            btnStart.textSize = 18f
-            btnStart.setIconResource(R.drawable.ic_play)
-            btnStart.backgroundTintList = ColorStateList.valueOf(primaryColor)
+            styleStartButton(
+                text = "开始计费",
+                iconRes = R.drawable.ic_play,
+                bgColor = primary,
+                contentColor = onPrimary
+            )
         }
+    }
+
+    private fun styleStartButton(
+        text: String,
+        iconRes: Int,
+        bgColor: Int,
+        contentColor: Int
+    ) {
+        val stateList = ColorStateList.valueOf(contentColor)
+        btnStart.text = text
+        btnStart.textSize = if (text.length > 6) 17f else 18f
+        btnStart.setIconResource(iconRes)
+        btnStart.backgroundTintList = ColorStateList.valueOf(bgColor)
+        btnStart.setTextColor(stateList)
+        btnStart.iconTint = stateList
     }
 
     private fun isNightNow(): Boolean {

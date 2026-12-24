@@ -10,6 +10,8 @@ import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
 
 object BillRenderer {
 
@@ -21,100 +23,125 @@ object BillRenderer {
         track: List<TrackPoint>
     ): File {
         val width = 1080
-        val height = 1680
+
+        val marginOuter = 48f
+        val marginInner = 88f
+        val maxTextWidth = width - marginInner * 2f
+
+        val lineHeight = 46f
+        val headerTop = 48f
+        val headerBottom = 240f
+        val detailTop = 276f
+        val detailHeaderHeight = 96f
+        val detailHeight = detailHeaderHeight + lines.size * lineHeight + 40f
+        val detailBottom = detailTop + detailHeight
+        val totalTop = detailBottom + 36f
+        val totalHeight = 176f
+        val trackTop = totalTop + totalHeight + 36f
+        val minTrackHeight = 380f
+        val neededHeight = trackTop + minTrackHeight + 48f
+        val height = max(1680f, neededHeight).toInt()
+        val trackBottom = height - 48f
+
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.parseColor("#FFF8F5"))
+
+        val bgColor = Color.parseColor("#FFF9F5")
+        val cardBgColor = Color.WHITE
+        val strokeColor = Color.parseColor("#E2D3C9")
+        val primaryText = Color.parseColor("#221A15")
+        val secondaryText = Color.parseColor("#5E534C")
+        val primary = Color.parseColor("#C25100")
+        val primaryContainer = Color.parseColor("#FFDCC4")
+        val onPrimaryContainer = Color.parseColor("#301400")
+        val startGreen = Color.parseColor("#1E8E3E")
+
+        canvas.drawColor(bgColor)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = cardBgColor
             style = Paint.Style.FILL
         }
         val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D8C8BE")
+            color = strokeColor
             style = Paint.Style.STROKE
             strokeWidth = 2f
         }
 
         // 顶部卡片
-        val headerRect = RectF(48f, 48f, width - 48f, 240f)
+        val headerRect = RectF(marginOuter, headerTop, width - marginOuter, headerBottom)
         canvas.drawRoundRect(headerRect, 36f, 36f, cardBg)
         canvas.drawRoundRect(headerRect, 36f, 36f, cardStroke)
 
-        paint.color = Color.parseColor("#FF6D00")
-        paint.textSize = 54f
+        paint.color = primary
+        paint.textSize = 52f
         paint.isFakeBoldText = true
-        canvas.drawText(title, 88f, 128f, paint)
+        canvas.drawText(title, marginInner, 128f, paint)
 
-        paint.color = Color.parseColor("#574F49")
-        paint.textSize = 30f
+        paint.color = secondaryText
+        paint.textSize = 28f
         paint.isFakeBoldText = false
-        canvas.drawText("代驾计价凭证 · 本地离线生成", 88f, 186f, paint)
+        canvas.drawText("代驾私单计价凭证 · 本地离线生成", marginInner, 186f, paint)
 
         // 明细卡片
-        val detailTop = 276f
-        val lineHeight = 50f
-        val detailBottom = detailTop + 96f + lines.size * lineHeight + 40f
-        val detailRect = RectF(48f, detailTop, width - 48f, detailBottom)
+        val detailRect = RectF(marginOuter, detailTop, width - marginOuter, detailBottom)
         canvas.drawRoundRect(detailRect, 36f, 36f, cardBg)
         canvas.drawRoundRect(detailRect, 36f, 36f, cardStroke)
 
-        paint.color = Color.parseColor("#1F1B18")
-        paint.textSize = 34f
+        paint.color = primaryText
+        paint.textSize = 32f
         paint.isFakeBoldText = true
-        canvas.drawText("费用明细", 88f, detailTop + 64f, paint)
+        canvas.drawText("费用明细", marginInner, detailTop + 62f, paint)
 
         paint.isFakeBoldText = false
-        paint.textSize = 32f
-        paint.color = Color.parseColor("#574F49")
+        paint.textSize = 29f
+        paint.color = secondaryText
         var y = detailTop + 124f
         for (line in lines) {
-            canvas.drawText(line, 88f, y, paint)
+            val fitted = fitLine(line, paint, maxTextWidth)
+            canvas.drawText(fitted, marginInner, y, paint)
             y += lineHeight
         }
 
-        // 合计胶囊卡片
-        val totalTop = detailBottom + 36f
-        val totalRect = RectF(48f, totalTop, width - 48f, totalTop + 180f)
+        // 合计卡片
+        val totalRect = RectF(marginOuter, totalTop, width - marginOuter, totalTop + totalHeight)
         val totalBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FFDCC2")
+            color = primaryContainer
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(totalRect, 36f, 36f, totalBg)
 
-        paint.color = Color.parseColor("#2D1600")
-        paint.textSize = 30f
+        paint.color = onPrimaryContainer
+        paint.textSize = 28f
         paint.isFakeBoldText = false
-        canvas.drawText("应收合计", 88f, totalTop + 62f, paint)
+        canvas.drawText("应收合计", marginInner, totalTop + 62f, paint)
 
-        paint.textSize = 76f
+        paint.textSize = 72f
         paint.isFakeBoldText = true
         canvas.drawText(
             String.format(Locale.US, "¥ %.2f", total),
-            88f,
+            marginInner,
             totalTop + 146f,
             paint
         )
 
         // 轨迹卡片
-        val trackTop = totalTop + 216f
-        val trackBottom = height - 48f
-        val trackRect = RectF(48f, trackTop, width - 48f, trackBottom)
+        val trackRect = RectF(marginOuter, trackTop, width - marginOuter, trackBottom)
         canvas.drawRoundRect(trackRect, 36f, 36f, cardBg)
         canvas.drawRoundRect(trackRect, 36f, 36f, cardStroke)
 
-        paint.color = Color.parseColor("#1F1B18")
-        paint.textSize = 34f
+        paint.color = primaryText
+        paint.textSize = 32f
         paint.isFakeBoldText = true
-        canvas.drawText("GPS 行驶轨迹", 88f, trackTop + 64f, paint)
+        canvas.drawText("GPS 行驶轨迹", marginInner, trackTop + 62f, paint)
 
-        val mapLeft = 88f
-        val mapRight = width - 88f
+        val mapLeft = marginInner
+        val mapRight = width - marginInner
         val mapTop = trackTop + 104f
         val mapBottom = trackBottom - 64f
 
-        if (track.size >= 2 && mapBottom > mapTop + 40f) {
+        if (track.isNotEmpty() && mapBottom > mapTop + 40f) {
             val minLat = track.minOf { it.lat }
             val maxLat = track.maxOf { it.lat }
             val minLng = track.minOf { it.lng }
@@ -128,32 +155,60 @@ object BillRenderer {
             fun py(lat: Double): Float =
                 mapBottom - ((lat - minLat) / spanLat * (mapBottom - mapTop)).toFloat()
 
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#FF6D00")
-                strokeWidth = 10f
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
+            if (track.size >= 2) {
+                val path = android.graphics.Path()
+                val first = track.first()
+                path.moveTo(px(first.lng), py(first.lat))
+                for (i in 1 until track.size) {
+                    val p = track[i]
+                    if (p.segmentStart) {
+                        path.moveTo(px(p.lng), py(p.lat))
+                    } else {
+                        path.lineTo(px(p.lng), py(p.lat))
+                    }
+                }
+
+                val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = primary
+                    strokeWidth = 10f
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                canvas.drawPath(path, linePaint)
             }
 
-            var prev = track[0]
-            for (i in 1 until track.size) {
-                val p = track[i]
-                canvas.drawLine(px(prev.lng), py(prev.lat), px(p.lng), py(p.lat), linePaint)
-                prev = p
-            }
+            val sp = track.first()
+            val ep = track.last()
+            val sx = px(sp.lng)
+            val sy = py(sp.lat)
+            val ex = px(ep.lng)
+            val ey = py(ep.lat)
+            val same = abs(sx - ex) < 1f && abs(sy - ey) < 1f
 
-            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#FF6D00")
+            val startPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = startGreen
                 style = Paint.Style.FILL
             }
-            canvas.drawCircle(px(track.first().lng), py(track.first().lat), 14f, dotPaint)
-            canvas.drawCircle(px(track.last().lng), py(track.last().lat), 14f, dotPaint)
+            val endPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = primary
+                style = Paint.Style.FILL
+            }
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = cardBgColor
+                style = Paint.Style.FILL
+            }
+
+            canvas.drawCircle(sx, sy, 16f, ringPaint)
+            canvas.drawCircle(sx, sy, 11f, startPaint)
+
+            canvas.drawCircle(ex, ey, if (same) 9f else 16f, ringPaint)
+            canvas.drawCircle(ex, ey, if (same) 5f else 11f, endPaint)
         } else {
-            paint.color = Color.parseColor("#8A7F78")
-            paint.textSize = 30f
+            paint.color = secondaryText
+            paint.textSize = 28f
             paint.isFakeBoldText = false
-            canvas.drawText("无有效轨迹", 88f, mapTop + 60f, paint)
+            canvas.drawText("无有效轨迹", marginInner, mapTop + 60f, paint)
         }
 
         val file = File(context.cacheDir, "bill_${System.currentTimeMillis()}.png")
@@ -161,5 +216,14 @@ object BillRenderer {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         return file
+    }
+
+    private fun fitLine(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
+            end--
+        }
+        return text.substring(0, end) + "…"
     }
 }

@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.View
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import com.google.android.material.color.MaterialColors
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 
@@ -20,7 +21,6 @@ class TrackPreviewView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var points: List<TrackPoint> = emptyList()
-
     private val density = resources.displayMetrics.density
     private fun dp(v: Float): Float = v * density
 
@@ -48,9 +48,11 @@ class TrackPreviewView @JvmOverloads constructor(
 
     private val path = Path()
     private val bgRect = RectF()
+    private val clipPath = Path()
 
     fun setTrack(track: List<TrackPoint>) {
         points = track
+        contentDescription = "行程轨迹预览，共 ${track.size} 个点"
         invalidate()
     }
 
@@ -68,7 +70,7 @@ class TrackPreviewView @JvmOverloads constructor(
         val primary = MaterialColors.getColor(
             this,
             com.google.android.material.R.attr.colorPrimary,
-            0xFFD95E00.toInt()
+            0xFFC25100.toInt()
         )
         linePaint.color = primary
         endFillPaint.color = primary
@@ -92,6 +94,11 @@ class TrackPreviewView @JvmOverloads constructor(
         bgRect.set(0f, 0f, w, h)
         canvas.drawRoundRect(bgRect, radius, radius, bgPaint)
 
+        clipPath.reset()
+        clipPath.addRoundRect(bgRect, radius, radius, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(clipPath)
+
         val gridStep = dp(28f)
         var gx = gridStep
         while (gx < w) {
@@ -108,6 +115,7 @@ class TrackPreviewView @JvmOverloads constructor(
             textPaint.textSize = dp(13f)
             val baseline = h / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
             canvas.drawText("暂无轨迹数据", w / 2f, baseline, textPaint)
+            canvas.restore()
             return
         }
 
@@ -130,7 +138,6 @@ class TrackPreviewView @JvmOverloads constructor(
         val spanY = ((maxLat - minLat) * latScale).coerceAtLeast(1.0)
 
         val scale = min(availW / spanX, availH / spanY)
-
         val cx = w / 2f
         val cy = h / 2f
 
@@ -146,7 +153,11 @@ class TrackPreviewView @JvmOverloads constructor(
             path.moveTo(px(first), py(first))
             for (i in 1 until points.size) {
                 val p = points[i]
-                path.lineTo(px(p), py(p))
+                if (p.segmentStart) {
+                    path.moveTo(px(p), py(p))
+                } else {
+                    path.lineTo(px(p), py(p))
+                }
             }
             canvas.drawPath(path, linePaint)
         }
@@ -154,14 +165,16 @@ class TrackPreviewView @JvmOverloads constructor(
         val sp = points.first()
         val sx = px(sp)
         val sy = py(sp)
-        canvas.drawCircle(sx, sy, dp(8f), markerRingPaint)
-        canvas.drawCircle(sx, sy, dp(5f), startFillPaint)
-
         val ep = points.last()
         val ex = px(ep)
         val ey = py(ep)
-        canvas.drawCircle(ex, ey, dp(8f), markerRingPaint)
-        canvas.drawCircle(ex, ey, dp(5f), endFillPaint)
+        val same = abs(sx - ex) < 1f && abs(sy - ey) < 1f
+
+        canvas.drawCircle(sx, sy, dp(8f), markerRingPaint)
+        canvas.drawCircle(sx, sy, dp(5f), startFillPaint)
+
+        canvas.drawCircle(ex, ey, if (same) dp(4.5f) else dp(8f), markerRingPaint)
+        canvas.drawCircle(ex, ey, if (same) dp(2.5f) else dp(5f), endFillPaint)
 
         if (points.size == 1) {
             canvas.drawCircle(sx, sy, dp(11f), linePaint)
@@ -175,5 +188,7 @@ class TrackPreviewView @JvmOverloads constructor(
         canvas.drawCircle(dp(64f), legendY - dp(3f), dp(3.5f), endFillPaint)
         canvas.drawText("终点", dp(72f), legendY, textPaint)
         textPaint.textAlign = Paint.Align.CENTER
+
+        canvas.restore()
     }
 }

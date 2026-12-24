@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import androidx.core.content.ContextCompat
+import com.example.daijiameter.data.Template
 import com.example.daijiameter.util.GeoUtils
 
 object TrackingManager {
@@ -14,7 +15,8 @@ object TrackingManager {
         val lat: Double,
         val lng: Double,
         val ts: Long,
-        val accuracy: Float = 0f
+        val accuracy: Float = 0f,
+        val segmentStart: Boolean = false
     )
 
     @Volatile
@@ -43,6 +45,10 @@ object TrackingManager {
 
     @Volatile
     var filteredDriftCount: Int = 0
+        private set
+
+    @Volatile
+    var templateSnapshot: Template? = null
         private set
 
     @Volatile
@@ -80,6 +86,7 @@ object TrackingManager {
         totalPausedMs = 0L
         lastPosition = null
         filteredDriftCount = 0
+        templateSnapshot = null
         track.clear()
         anchorPoint = null
         prevAnchor = null
@@ -87,37 +94,30 @@ object TrackingManager {
         lastProcessedTs = 0L
     }
 
-    /**
-     * 仅用于地图快速显示的上次定位种子，不进入轨迹列表、不参与里程累计。
-     * 只在当前还没有任何位置时设置，避免覆盖已经到达的实时 GPS。
-     */
+    @Synchronized
+    fun setTemplate(template: Template) {
+        templateSnapshot = template
+    }
+
     @Synchronized
     fun seedDisplay(lat: Double, lng: Double, accuracy: Float, ts: Long) {
         if (!isRunning) return
         if (accuracy <= 0f || accuracy > 200f) return
         if (lastPosition != null) return
-        lastPosition = TrackPoint(lat, lng, ts, accuracy)
+        lastPosition = TrackPoint(lat, lng, ts, accuracy, segmentStart = false)
     }
 
-    /**
-     * 足够新鲜且精度较好的 lastKnown 可作为轨迹起点与计费锚点。
-     * 里程从 0 开始，不把种子之前的移动计入本单。
-     */
     @Synchronized
     fun seed(lat: Double, lng: Double, accuracy: Float, ts: Long) {
         if (!isRunning || anchorPoint != null) return
         if (accuracy <= 0f || accuracy > 50f) return
-        val p = TrackPoint(lat, lng, ts, accuracy)
+        val p = TrackPoint(lat, lng, ts, accuracy, segmentStart = true)
         anchorPoint = p
         lastPosition = p
         track.add(p)
+        lastProcessedTs = maxOf(lastProcessedTs, ts)
     }
 
-    /**
-     * 从系统 LocationManager 缓存中快速取上次定位：
-     * 1. 优先选精度可接受且时间最新的点作为地图显示种子；
-     * 2. 只有 60 秒内且精度 <=50m 的点才作为轨迹起点/计费锚点。
-     */
     fun seedFromLastKnown(context: Context) {
         if (!isRunning) return
         if (ContextCompat.checkSelfPermission(
@@ -138,35 +138,32 @@ object TrackingManager {
             try {
                 lm.getLastKnownLocation(provider)?.let { candidates.add(it) }
             } catch (e: SecurityException) {
-                // 忽略无权限 provider
+                // ignore
             } catch (e: Exception) {
-                // 忽略单个 provider 异常
+                // ignore
             }
         }
 
         if (candidates.isEmpty()) return
-
         val now = System.currentTimeMillis()
 
         val display = candidates
             .filter {
-                it.hasAccuracy() && it.accuracy > 0f && it.accuracy <= 200f
+                val age = now - it.time
+                age in -60_000L..600_000L &&
+                    it.hasAccuracy() && it.accuracy > 0f && it.accuracy <= 200f
             }
             .maxByOrNull { it.time }
-            ?: candidates.maxByOrNull { it.time }
 
         if (display != null && lastPosition == null) {
-            val acc = if (display.hasAccuracy()) display.accuracy else 200f
-            seedDisplay(display.latitude, display.longitude, acc, display.time)
+            seedDisplay(display.latitude, display.longitude, display.accuracy, display.time)
         }
 
         val fresh = candidates
             .filter {
                 val age = now - it.time
                 age in 0..60_000L &&
-                    it.hasAccuracy() &&
-                    it.accuracy > 0f &&
-                    it.accuracy <= 50f
+                    it.hasAccuracy() && it.accuracy > 0f && it.accuracy <= 50f
             }
             .maxByOrNull { it.time }
 
@@ -178,6 +175,7 @@ object TrackingManager {
     @Synchronized
     fun pause() {
         if (!isRunning || isPaused) return
+        if (waitStart > 0L) stopWait()
         isPaused = true
         pauseStart = System.currentTimeMillis()
     }
@@ -191,6 +189,12 @@ object TrackingManager {
         }
         pauseStart = 0L
         isPaused = false
+
+        // 暂停期间车辆可能移动，恢复后重新建立锚点，不计入暂停里程
+        anchorPoint = null
+        prevAnchor = null
+        pendingPoint = null
+        lastProcessedTs = 0L
     }
 
     @Synchronized
@@ -218,6 +222,7 @@ object TrackingManager {
         totalPausedMs = 0L
         lastPosition = null
         filteredDriftCount = 0
+        templateSnapshot = null
         track.clear()
         anchorPoint = null
         prevAnchor = null
@@ -227,6 +232,7 @@ object TrackingManager {
 
     @Synchronized
     fun startWait() {
+        if (!isRunning || isPaused) return
         if (waitStart == 0L) waitStart = System.currentTimeMillis()
     }
 
@@ -254,15 +260,25 @@ object TrackingManager {
 
     fun mapTrackSnapshot(): List<TrackPoint> = synchronized(this) {
         if (track.size <= 200) return track.toList()
-        val step = track.size / 200.0
         val result = ArrayList<TrackPoint>(200)
-        var i = 0.0
-        while (i < track.size) {
-            result.add(track[i.toInt().coerceAtMost(track.size - 1)])
-            i += step
+        val step = track.size / 180.0
+        var nextSample = 0.0
+        for (i in track.indices) {
+            val p = track[i]
+            val force = i == 0 || p.segmentStart || i == track.lastIndex
+            if (force || i >= nextSample) {
+                if (result.isEmpty() ||
+                    result.last().ts != p.ts ||
+                    result.last().segmentStart != p.segmentStart
+                ) {
+                    result.add(p)
+                }
+                if (i >= nextSample) nextSample += step
+            }
         }
-        val last = track.last()
-        if (result.lastOrNull()?.ts != last.ts) result.add(last)
+        if (result.isNotEmpty() && result.last().ts != track.last().ts) {
+            result.add(track.last())
+        }
         result
     }
 
@@ -293,8 +309,10 @@ object TrackingManager {
 
         val anchor = anchorPoint
         if (anchor == null) {
-            anchorPoint = curr
-            track.add(curr)
+            val startPoint = curr.copy(segmentStart = true)
+            anchorPoint = startPoint
+            lastPosition = startPoint
+            track.add(startPoint)
             return
         }
 

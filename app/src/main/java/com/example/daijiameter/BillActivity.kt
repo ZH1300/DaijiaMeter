@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.example.daijiameter.data.OrderRecord
 import com.example.daijiameter.data.OrderStore
@@ -19,11 +20,14 @@ import com.example.daijiameter.data.TemplateStore
 import com.example.daijiameter.fare.FareBreakdown
 import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager
+import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import com.example.daijiameter.util.BillRenderer
 import com.example.daijiameter.util.GeoUtils
+import com.example.daijiameter.util.ReverseGeocoder
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.Calendar
 import java.util.Locale
@@ -35,13 +39,14 @@ class BillActivity : AppCompatActivity() {
     private lateinit var toolbar: MaterialToolbar
     private var gpsKm: Double = 0.0
     private var durationMs: Long = 0L
+    private var saved = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_bill)
 
         toolbar = findViewById(R.id.toolbar)
-        toolbar.setNavigationOnClickListener { finish() }
+        toolbar.setNavigationOnClickListener { handleBack() }
         toolbar.setOnMenuItemClickListener { item: MenuItem ->
             if (item.itemId == R.id.action_share) {
                 shareBill()
@@ -51,7 +56,13 @@ class BillActivity : AppCompatActivity() {
             }
         }
 
-        template = TemplateStore.load(this)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleBack()
+            }
+        })
+
+        template = TrackingManager.templateSnapshot ?: TemplateStore.load(this)
         gpsKm = TrackingManager.gpsKm
         durationMs = TrackingManager.elapsedMs()
         val waitMinInit = TrackingManager.waitMillis / 60000.0
@@ -83,12 +94,36 @@ class BillActivity : AppCompatActivity() {
             saveOrder()
         }
         findViewById<MaterialButton>(R.id.btnReset).setOnClickListener {
-            TrackingManager.reset()
-            startActivity(Intent(this, TripActivity::class.java))
-            finish()
+            confirmReset()
         }
 
         computeAndShow()
+    }
+
+    private fun handleBack() {
+        if (saved) {
+            finish()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("账单尚未保存")
+            .setMessage("离开后当前账单不会写入历史记录，确定离开吗？")
+            .setNegativeButton("继续编辑", null)
+            .setPositiveButton("离开") { _, _ -> finish() }
+            .show()
+    }
+
+    private fun confirmReset() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("重新计费")
+            .setMessage("当前账单不会被保存，确定重新开始计费吗？")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("重新开始") { _, _ ->
+                TrackingManager.reset()
+                startActivity(Intent(this, TripActivity::class.java))
+                finish()
+            }
+            .show()
     }
 
     private fun isNightNow(): Boolean {
@@ -140,6 +175,8 @@ class BillActivity : AppCompatActivity() {
             String.format(Locale.US, "¥ %.2f", input.breakdown.total)
         findViewById<TextView>(R.id.tvBillKmSummary).text =
             String.format(Locale.US, "%.2f 公里", input.correctedKm)
+        findViewById<TextView>(R.id.tvBillWait).text =
+            formatDuration((input.waitMin * 60000.0).toLong())
         findViewById<TextView>(R.id.tvBreakdownRaw).text = formatBreakdown(input)
         renderBreakdownRows(input)
         return input
@@ -155,27 +192,20 @@ class BillActivity : AppCompatActivity() {
 
         addBreakdownRow(
             container,
-            "起步价（含 ${formatNum(template.startKm)} 公里）",
+            "起步价",
+            "含 ${formatNum(template.startKm)} 公里",
             String.format(Locale.US, "¥ %.2f", b.start)
         )
         addBreakdownRow(
             container,
-            String.format(
-                Locale.US,
-                "超出里程费（%.2f 公里 × ¥%.2f）",
-                overKm,
-                template.kmPrice
-            ),
+            "超出里程费",
+            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, template.kmPrice),
             String.format(Locale.US, "¥ %.2f", b.kmFee)
         )
         addBreakdownRow(
             container,
-            String.format(
-                Locale.US,
-                "等候费（超出 %.1f 分钟 × ¥%.2f）",
-                extraWaitMin,
-                template.waitPricePerMin
-            ),
+            "等候费",
+            String.format(Locale.US, "超出 %.1f 分钟 × ¥%.2f", extraWaitMin, template.waitPricePerMin),
             String.format(Locale.US, "¥ %.2f", b.waitFee)
         )
 
@@ -183,6 +213,7 @@ class BillActivity : AppCompatActivity() {
             addBreakdownRow(
                 container,
                 "夜间加价",
+                null,
                 String.format(Locale.US, "¥ %.2f", b.nightFee)
             )
         }
@@ -190,6 +221,7 @@ class BillActivity : AppCompatActivity() {
             addBreakdownRow(
                 container,
                 "远途返程费",
+                "超 ${formatNum(template.longTripThresholdKm)} 公里部分",
                 String.format(Locale.US, "¥ %.2f", b.longTripFee)
             )
         }
@@ -197,6 +229,7 @@ class BillActivity : AppCompatActivity() {
             addBreakdownRow(
                 container,
                 "路桥/停车等额外费",
+                null,
                 String.format(Locale.US, "¥ %.2f", b.extraFee)
             )
         }
@@ -204,12 +237,18 @@ class BillActivity : AppCompatActivity() {
             addBreakdownRow(
                 container,
                 "优惠/抹零",
+                null,
                 String.format(Locale.US, "-¥ %.2f", b.discount)
             )
         }
     }
 
-    private fun addBreakdownRow(container: LinearLayout, left: String, right: String) {
+    private fun addBreakdownRow(
+        container: LinearLayout,
+        title: String,
+        formula: String?,
+        right: String
+    ) {
         val colorPrimaryText = MaterialColors.getColor(
             this,
             com.google.android.material.R.attr.colorOnSurface,
@@ -232,16 +271,35 @@ class BillActivity : AppCompatActivity() {
             }
         }
 
-        val tvLeft = TextView(this).apply {
-            text = left
-            textSize = 14f
-            maxLines = 2
-            setTextColor(colorSecondaryText)
+        val leftBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 1f
-            )
+            ).apply {
+                marginEnd = dp(12)
+            }
+        }
+
+        leftBox.addView(TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(colorPrimaryText)
+        })
+
+        if (!formula.isNullOrBlank()) {
+            leftBox.addView(TextView(this).apply {
+                text = formula
+                textSize = 12f
+                setTextColor(colorSecondaryText)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(2)
+                }
+            })
         }
 
         val tvRight = TextView(this).apply {
@@ -250,15 +308,16 @@ class BillActivity : AppCompatActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(colorPrimaryText)
             gravity = Gravity.END
+            maxLines = 1
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginStart = dp(10)
+                minWidth = dp(76)
             }
         }
 
-        row.addView(tvLeft)
+        row.addView(leftBox)
         row.addView(tvRight)
         container.addView(row)
     }
@@ -288,26 +347,69 @@ class BillActivity : AppCompatActivity() {
         val startPoint = rawTrack.firstOrNull() ?: lastKnown
         val endPoint = rawTrack.lastOrNull() ?: lastKnown
 
+        var startName = if (startPoint != null) {
+            ReverseGeocoder.getCachedName(this, startPoint.lat, startPoint.lng)
+        } else ""
+        var endName = if (endPoint != null) {
+            ReverseGeocoder.getCachedName(this, endPoint.lat, endPoint.lng)
+        } else ""
+
+        val needStart = startPoint != null && startName.isBlank()
+        val needEnd = endPoint != null && endName.isBlank()
+
+        if (!needStart && !needEnd) {
+            performShare(input, startPoint, endPoint, startName, endName)
+            return
+        }
+
+        var remaining = (if (needStart) 1 else 0) + (if (needEnd) 1 else 0)
+
+        fun completeOne() {
+            remaining -= 1
+            if (remaining == 0 && !isFinishing && !isDestroyed) {
+                performShare(input, startPoint, endPoint, startName, endName)
+            }
+        }
+
+        if (needStart && startPoint != null) {
+            ReverseGeocoder.resolve(this, startPoint.lat, startPoint.lng) { name ->
+                if (name.isNotBlank()) startName = name
+                completeOne()
+            }
+        }
+        if (needEnd && endPoint != null) {
+            ReverseGeocoder.resolve(this, endPoint.lat, endPoint.lng) { name ->
+                if (name.isNotBlank()) endName = name
+                completeOne()
+            }
+        }
+    }
+
+    private fun performShare(
+        input: BillInput,
+        startPoint: TrackPoint?,
+        endPoint: TrackPoint?,
+        startName: String,
+        endName: String
+    ) {
+        if (isFinishing || isDestroyed) return
+
         val lines = mutableListOf<String>()
         if (startPoint != null) {
-            lines.add(
-                String.format(
-                    Locale.US,
-                    "起点：%.5f, %.5f",
-                    startPoint.lat,
-                    startPoint.lng
-                )
-            )
+            if (startName.isNotBlank()) {
+                lines.add("起点：$startName")
+                lines.add("起点坐标：${ReverseGeocoder.formatCoord(startPoint.lat, startPoint.lng)}")
+            } else {
+                lines.add("起点：${ReverseGeocoder.formatCoord(startPoint.lat, startPoint.lng)}")
+            }
         }
         if (endPoint != null) {
-            lines.add(
-                String.format(
-                    Locale.US,
-                    "终点：%.5f, %.5f",
-                    endPoint.lat,
-                    endPoint.lng
-                )
-            )
+            if (endName.isNotBlank()) {
+                lines.add("终点：$endName")
+                lines.add("终点坐标：${ReverseGeocoder.formatCoord(endPoint.lat, endPoint.lng)}")
+            } else {
+                lines.add("终点：${ReverseGeocoder.formatCoord(endPoint.lat, endPoint.lng)}")
+            }
         }
         lines.add(String.format(Locale.US, "GPS里程：%.2f km", gpsKm))
         lines.add(String.format(Locale.US, "计费里程：%.2f km", input.correctedKm))
@@ -321,6 +423,8 @@ class BillActivity : AppCompatActivity() {
         lines.add(String.format(Locale.US, "路桥/其他：%.2f", input.breakdown.extraFee))
         lines.add(String.format(Locale.US, "优惠：-%.2f", input.breakdown.discount))
 
+        val rawTrack = TrackingManager.trackSnapshot()
+        val lastKnown = TrackingManager.lastPosition
         var track = GeoUtils.simplify(rawTrack, 0.01)
         if (track.isEmpty() && lastKnown != null) {
             track = listOf(lastKnown)
@@ -359,6 +463,18 @@ class BillActivity : AppCompatActivity() {
             simplifiedTrack = listOf(lastKnown)
         }
 
+        val sLat = startPoint?.lat ?: 0.0
+        val sLng = startPoint?.lng ?: 0.0
+        val eLat = endPoint?.lat ?: 0.0
+        val eLng = endPoint?.lng ?: 0.0
+
+        val cachedStartName = if (startPoint != null) {
+            ReverseGeocoder.getCachedName(this, sLat, sLng)
+        } else ""
+        val cachedEndName = if (endPoint != null) {
+            ReverseGeocoder.getCachedName(this, eLat, eLng)
+        } else ""
+
         val record = OrderRecord(
             id = UUID.randomUUID().toString(),
             createdAt = now,
@@ -374,13 +490,43 @@ class BillActivity : AppCompatActivity() {
             breakdownText = formatBreakdown(input),
             template = template,
             track = simplifiedTrack,
-            startLat = startPoint?.lat ?: 0.0,
-            startLng = startPoint?.lng ?: 0.0,
-            endLat = endPoint?.lat ?: 0.0,
-            endLng = endPoint?.lng ?: 0.0,
-            rawTrackCount = rawTrack.size.coerceAtLeast(simplifiedTrack.size)
+            startLat = sLat,
+            startLng = sLng,
+            endLat = eLat,
+            endLng = eLng,
+            rawTrackCount = rawTrack.size.coerceAtLeast(simplifiedTrack.size),
+            startName = cachedStartName,
+            endName = cachedEndName
         )
         OrderStore.append(this, record)
+
+        val appCtx = applicationContext
+        if (startPoint != null && cachedStartName.isBlank()) {
+            ReverseGeocoder.resolve(appCtx, sLat, sLng) { resolved ->
+                if (resolved.isNotBlank()) {
+                    OrderStore.updateLocationNames(
+                        appCtx,
+                        record.id,
+                        startName = resolved,
+                        endName = null
+                    )
+                }
+            }
+        }
+        if (endPoint != null && cachedEndName.isBlank()) {
+            ReverseGeocoder.resolve(appCtx, eLat, eLng) { resolved ->
+                if (resolved.isNotBlank()) {
+                    OrderStore.updateLocationNames(
+                        appCtx,
+                        record.id,
+                        startName = null,
+                        endName = resolved
+                    )
+                }
+            }
+        }
+
+        saved = true
         Toast.makeText(this, "已保存到历史记录", Toast.LENGTH_SHORT).show()
         TrackingManager.reset()
         startActivity(Intent(this, MainActivity::class.java).apply {

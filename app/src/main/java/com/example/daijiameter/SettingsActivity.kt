@@ -51,7 +51,8 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<LinearLayout>(R.id.rowStartPrice).setOnClickListener {
             editNumber(
-                title = "起步价（元）",
+                title = "修改起步价",
+                hint = "金额（元）",
                 helper = "每次代驾的基础起步费用",
                 current = template.startPrice
             ) { v ->
@@ -62,7 +63,8 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<LinearLayout>(R.id.rowStartKm).setOnClickListener {
             editNumber(
-                title = "起步含公里（km）",
+                title = "修改起步含公里",
+                hint = "公里数（km）",
                 helper = "起步价包含的行驶公里数",
                 current = template.startKm
             ) { v ->
@@ -73,7 +75,8 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<LinearLayout>(R.id.rowKmPrice).setOnClickListener {
             editNumber(
-                title = "超出后单价（元/公里）",
+                title = "修改超出里程单价",
+                hint = "单价（元/公里）",
                 helper = "超出起步里程后的每公里单价",
                 current = template.kmPrice
             ) { v ->
@@ -84,7 +87,8 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<LinearLayout>(R.id.rowWaitPrice).setOnClickListener {
             editNumber(
-                title = "等候费（元/分钟）",
+                title = "修改等候费单价",
+                hint = "单价（元/分钟）",
                 helper = "超出免费等候后的每分钟费用",
                 current = template.waitPricePerMin
             ) { v ->
@@ -132,7 +136,7 @@ class SettingsActivity : AppCompatActivity() {
             "夜间未启用"
         }
         val longTripText = if (template.longTripEnabled) {
-            "远途超 ${formatNum(template.longTripThresholdKm)} 公里每 10 公里 +${formatNum(template.longTripPricePer10Km)} 元"
+            "远途超 ${formatNum(template.longTripThresholdKm)} km 每 10km +${formatNum(template.longTripPricePer10Km)} 元"
         } else {
             "远途未启用"
         }
@@ -141,6 +145,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun editNumber(
         title: String,
+        hint: String,
         helper: String,
         current: Double,
         onSaved: (Double) -> Unit
@@ -149,7 +154,7 @@ class SettingsActivity : AppCompatActivity() {
         val til = view.findViewById<TextInputLayout>(R.id.tilEditNumber)
         val et = view.findViewById<TextInputEditText>(R.id.etEditNumber)
 
-        til.hint = title
+        til.hint = hint
         til.helperText = helper
         et.setText(formatEditValue(current))
         et.setSelection(et.text?.length ?: 0)
@@ -275,7 +280,6 @@ class SettingsActivity : AppCompatActivity() {
         val intent = Intent(this, target)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(intent)
-        overridePendingTransition(0, 0)
         finish()
     }
 

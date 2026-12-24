@@ -17,10 +17,8 @@ class BillFileProvider : ContentProvider() {
     override fun getType(uri: Uri): String = "image/png"
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val ctx = context ?: throw FileNotFoundException()
-        val name = uri.lastPathSegment ?: throw FileNotFoundException()
-        val file = File(ctx.cacheDir, name)
-        if (!file.exists()) throw FileNotFoundException(file.absolutePath)
+        val file = resolveSafeFile(uri)
+        if (!file.isFile) throw FileNotFoundException(file.absolutePath)
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
@@ -31,20 +29,30 @@ class BillFileProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor {
-        val ctx = context ?: throw FileNotFoundException()
-        val name = uri.lastPathSegment ?: ""
-        val file = File(ctx.cacheDir, name)
+        val file = resolveSafeFile(uri)
         val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val cursor = MatrixCursor(cols)
         val row = Array<Any?>(cols.size) { null }
         for (i in cols.indices) {
             when (cols[i]) {
                 OpenableColumns.DISPLAY_NAME -> row[i] = file.name
-                OpenableColumns.SIZE -> row[i] = file.length()
+                OpenableColumns.SIZE -> row[i] = if (file.exists()) file.length() else 0L
             }
         }
         cursor.addRow(row)
         return cursor
+    }
+
+    private fun resolveSafeFile(uri: Uri): File {
+        val ctx = context ?: throw FileNotFoundException()
+        val name = uri.lastPathSegment ?: throw FileNotFoundException()
+        if (File(name).name != name) throw FileNotFoundException()
+        val base = ctx.cacheDir.canonicalFile
+        val file = File(ctx.cacheDir, name).canonicalFile
+        if (!file.path.startsWith(base.path + File.separator)) {
+            throw FileNotFoundException()
+        }
+        return file
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null

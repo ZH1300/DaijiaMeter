@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -43,11 +44,21 @@ class TrackingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundCompat()
+        if (intent == null && !TrackingManager.isRunning) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        try {
+            startForegroundCompat()
+        } catch (e: SecurityException) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -65,7 +76,7 @@ class TrackingService : Service() {
                     Looper.getMainLooper()
                 )
             } catch (e: Exception) {
-                // 忽略单 provider 不可用
+                // ignore
             }
             try {
                 locationManager.requestLocationUpdates(
@@ -76,7 +87,7 @@ class TrackingService : Service() {
                     Looper.getMainLooper()
                 )
             } catch (e: Exception) {
-                // 忽略单 provider 不可用
+                // ignore
             }
         }
 
@@ -89,17 +100,39 @@ class TrackingService : Service() {
         } catch (e: Exception) {
             // ignore
         }
+        if (TrackingManager.isRunning) {
+            TrackingManager.pause()
+        }
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startForegroundCompat() {
-        val notification: Notification = Notification.Builder(this, CHANNEL_ID)
+        val openIntent = Intent(this, TripActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("代驾计价中")
             .setContentText("正在记录并校准 GPS 轨迹")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .build()
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+
+        val notification: Notification = builder.build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(

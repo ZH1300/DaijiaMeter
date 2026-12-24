@@ -23,7 +23,9 @@ data class OrderRecord(
     val startLng: Double = 0.0,
     val endLat: Double = 0.0,
     val endLng: Double = 0.0,
-    val rawTrackCount: Int = 0
+    val rawTrackCount: Int = 0,
+    val startName: String = "",
+    val endName: String = ""
 ) {
     fun hasStart(): Boolean =
         effectiveStartLat() != 0.0 || effectiveStartLng() != 0.0
@@ -65,9 +67,18 @@ data class OrderRecord(
         put("endLat", endLat)
         put("endLng", endLng)
         put("rawTrackCount", rawTrackCount)
+        put("startName", startName)
+        put("endName", endName)
+
         val arr = JSONArray()
         for (p in track) {
-            arr.put(JSONArray().put(p.lat).put(p.lng).put(p.ts))
+            arr.put(
+                JSONArray()
+                    .put(p.lat)
+                    .put(p.lng)
+                    .put(p.ts)
+                    .put(p.segmentStart)
+            )
         }
         put("track", arr)
     }
@@ -83,10 +94,13 @@ data class OrderRecord(
                     TrackPoint(
                         lat = p.optDouble(0),
                         lng = p.optDouble(1),
-                        ts = p.optLong(2)
+                        ts = p.optLong(2),
+                        accuracy = 0f,
+                        segmentStart = p.optBoolean(3, false)
                     )
                 )
             }
+
             val firstTrack = track.firstOrNull()
             val lastTrack = track.lastOrNull()
 
@@ -126,7 +140,9 @@ data class OrderRecord(
                 startLng = startLng,
                 endLat = endLat,
                 endLng = endLng,
-                rawTrackCount = rawCount
+                rawTrackCount = rawCount,
+                startName = o.optString("startName", ""),
+                endName = o.optString("endName", "")
             )
         }
     }

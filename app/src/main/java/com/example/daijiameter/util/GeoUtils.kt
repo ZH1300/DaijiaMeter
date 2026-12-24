@@ -3,8 +3,6 @@ package com.example.daijiameter.util
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import kotlin.math.asin
 import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -20,9 +18,32 @@ object GeoUtils {
         return 2 * r * asin(sqrt(a))
     }
 
+    /**
+     * 分段抽稀：保留 segmentStart 断点，避免暂停恢复后的轨迹被错误连线。
+     */
     fun simplify(points: List<TrackPoint>, epsilonKm: Double): List<TrackPoint> {
         if (points.size <= 2) return points
-        return simplifyInternal(points, epsilonKm)
+
+        val segments = mutableListOf<MutableList<TrackPoint>>()
+        var current = mutableListOf<TrackPoint>()
+        for (p in points) {
+            if (p.segmentStart && current.isNotEmpty()) {
+                segments.add(current)
+                current = mutableListOf()
+            }
+            current.add(p)
+        }
+        if (current.isNotEmpty()) segments.add(current)
+
+        val result = mutableListOf<TrackPoint>()
+        for (seg in segments) {
+            if (seg.size <= 2) {
+                result.addAll(seg)
+            } else {
+                result.addAll(simplifyInternal(seg, epsilonKm))
+            }
+        }
+        return result
     }
 
     private fun simplifyInternal(points: List<TrackPoint>, epsilonKm: Double): List<TrackPoint> {

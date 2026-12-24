@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_orange">#D95E00</color>
-    <color name="brand_orange_dark">#B34A00</color>
+    <color name="brand_orange">#C25100</color>
+    <color name="brand_orange_dark">#9A3D00</color>
     <color name="brand_orange_container">#FFDCC4</color>
     <color name="brand_on_orange_container">#301400</color>
     <color name="brand_orange_light">#FFB77C</color>

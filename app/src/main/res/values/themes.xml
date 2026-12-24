@@ -23,14 +23,16 @@
         <item name="colorOutline">@color/outline_light</item>
         <item name="colorOutlineVariant">@color/outline_variant_light</item>
         <item name="colorError">@color/error_light</item>
+
         <item name="android:windowBackground">@color/surface_light</item>
         <item name="android:statusBarColor">@color/surface_light</item>
         <item name="android:navigationBarColor">@color/surface_light</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="materialCardViewStyle">@style/Widget.Daijia.Card</item>
     </style>
 
-    <style name="Widget.Daijia.Card" parent="Widget.Material3.CardView.Elevated">
+    <style name="Widget.Daijia.Card" parent="Widget.Material3.CardView.Outlined">
         <item name="cardCornerRadius">20dp</item>
         <item name="cardElevation">0dp</item>
         <item name="strokeWidth">1dp</item>

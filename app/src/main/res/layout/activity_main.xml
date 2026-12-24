@@ -37,7 +37,7 @@
                     <ImageView
                         android:layout_width="56dp"
                         android:layout_height="56dp"
-                        android:contentDescription="代驾图标"
+                        android:contentDescription="@null"
                         android:src="@drawable/ic_car"
                         app:tint="?attr/colorOnPrimaryContainer" />
 
@@ -162,7 +162,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:lineSpacingExtra="2dp"
-                            android:maxLines="2"
+                            android:maxLines="3"
                             android:textColor="?attr/colorOnPrimaryContainer"
                             android:textSize="13sp" />
                     </LinearLayout>
@@ -171,7 +171,7 @@
                         android:layout_width="22dp"
                         android:layout_height="22dp"
                         android:layout_marginStart="8dp"
-                        android:contentDescription="返回计费"
+                        android:contentDescription="@null"
                         android:src="@drawable/ic_arrow_right"
                         app:tint="?attr/colorOnPrimaryContainer" />
                 </LinearLayout>

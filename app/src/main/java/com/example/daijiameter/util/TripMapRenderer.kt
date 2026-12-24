@@ -15,7 +15,7 @@ object TripMapRenderer {
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #F6F1EC;
+    background: #F4E8E0;
   }
   canvas {
     display: block;
@@ -32,8 +32,25 @@ object TripMapRenderer {
   var ctx = canvas.getContext('2d');
   var dpr = window.devicePixelRatio || 1;
   var W = 0, H = 0;
-  var state = { track: [], current: null, accuracy: 0 };
+  var state = {
+    track: [],
+    current: null,
+    accuracy: 0,
+    theme: {
+      dark: false,
+      bg: '#F4E8E0',
+      grid: 'rgba(143,129,120,0.25)',
+      line: '#C25100',
+      start: '#1E8E3E',
+      end: '#C25100',
+      text: '#5E534C',
+      markerRing: '#FFF9F5',
+      accentSoft: 'rgba(194,81,0,0.18)',
+      tileOverlay: 'rgba(0,0,0,0)'
+    }
+  };
   var tiles = {};
+  var tileOrder = [];
 
   var PI = Math.PI;
   var A = 6378245.0;
@@ -124,9 +141,9 @@ object TripMapRenderer {
   }
 
   function drawGridBackground() {
-    ctx.fillStyle = '#F6F1EC';
+    ctx.fillStyle = state.theme.bg;
     ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = 'rgba(138, 127, 120, 0.14)';
+    ctx.strokeStyle = state.theme.grid;
     ctx.lineWidth = 1;
     var step = 56;
     for (var x = 0; x <= W; x += step) {
@@ -150,6 +167,13 @@ object TripMapRenderer {
       var img = new Image();
       rec = { img: img, loaded: false, failed: false };
       tiles[key] = rec;
+      tileOrder.push(key);
+      if (tileOrder.length > 100) {
+        var oldKey = tileOrder.shift();
+        if (oldKey && oldKey !== key) {
+          delete tiles[oldKey];
+        }
+      }
       img.onload = function() {
         rec.loaded = true;
         render();
@@ -162,6 +186,10 @@ object TripMapRenderer {
     }
     if (rec.loaded) {
       ctx.drawImage(rec.img, dx, dy, 256, 256);
+      if (state.theme.dark) {
+        ctx.fillStyle = state.theme.tileOverlay;
+        ctx.fillRect(dx, dy, 256, 256);
+      }
     }
   }
 
@@ -173,14 +201,15 @@ object TripMapRenderer {
     var rawPoints = [];
     for (var i = 0; i < state.track.length; i++) {
       var p = state.track[i];
-      rawPoints.push(wgs84ToGcj02(p[0], p[1]));
+      var g = wgs84ToGcj02(p[0], p[1]);
+      rawPoints.push([g[0], g[1], p[2] ? 1 : 0]);
     }
 
     var cur = null;
     if (state.current) {
-      cur = wgs84ToGcj02(state.current.lat, state.current.lng);
+      var c = wgs84ToGcj02(state.current.lat, state.current.lng);
+      cur = [c[0], c[1], 0];
     } else if (rawPoints.length > 0) {
-      // 兜底：有轨迹点但 current 为空时，用最后一个轨迹点表示当前位置
       cur = rawPoints[rawPoints.length - 1];
     }
 
@@ -188,7 +217,7 @@ object TripMapRenderer {
     if (cur) allPoints.push(cur);
 
     if (allPoints.length === 0) {
-      ctx.fillStyle = '#574F49';
+      ctx.fillStyle = state.theme.text;
       ctx.font = '14px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('正在获取 GPS 定位...', W / 2, H / 2);
@@ -240,9 +269,13 @@ object TripMapRenderer {
       ctx.moveTo(p0[0], p0[1]);
       for (var j = 1; j < rawPoints.length; j++) {
         var pj = screenPos(rawPoints[j]);
-        ctx.lineTo(pj[0], pj[1]);
+        if (rawPoints[j][2]) {
+          ctx.moveTo(pj[0], pj[1]);
+        } else {
+          ctx.lineTo(pj[0], pj[1]);
+        }
       }
-      ctx.strokeStyle = '#FF6D00';
+      ctx.strokeStyle = state.theme.line;
       ctx.lineWidth = 4.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -253,10 +286,20 @@ object TripMapRenderer {
       var ps = screenPos(rawPoints[0]);
       ctx.beginPath();
       ctx.arc(ps[0], ps[1], 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = state.theme.start;
       ctx.fill();
       ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#FF6D00';
+      ctx.strokeStyle = state.theme.markerRing;
+      ctx.stroke();
+
+      var pe = screenPos(rawPoints[rawPoints.length - 1]);
+      var same = Math.abs(ps[0] - pe[0]) < 1 && Math.abs(ps[1] - pe[1]) < 1;
+      ctx.beginPath();
+      ctx.arc(pe[0], pe[1], same ? 3 : 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = state.theme.end;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = state.theme.markerRing;
       ctx.stroke();
     }
 
@@ -264,25 +307,52 @@ object TripMapRenderer {
       var pc = screenPos(cur);
       var mpp = metersPerPixel(centerLat, z);
       var acc = state.accuracy > 0 ? state.accuracy : 10;
-      var r = acc / mpp;
-      r = Math.max(8, Math.min(85, r));
+      var r = Math.max(8, Math.min(85, acc / mpp));
 
       ctx.beginPath();
       ctx.arc(pc[0], pc[1], r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 109, 0, 0.14)';
+      ctx.fillStyle = state.theme.accentSoft;
       ctx.fill();
 
       ctx.beginPath();
       ctx.arc(pc[0], pc[1], 10, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = state.theme.markerRing;
       ctx.fill();
 
       ctx.beginPath();
       ctx.arc(pc[0], pc[1], 6.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#FF6D00';
+      ctx.fillStyle = state.theme.line;
       ctx.fill();
     }
+
+    // 图例
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = state.theme.text;
+    ctx.beginPath();
+    ctx.arc(16, 14, 4, 0, Math.PI * 2);
+    ctx.fillStyle = state.theme.start;
+    ctx.fill();
+    ctx.fillStyle = state.theme.text;
+    ctx.fillText('起点', 24, 18);
+    ctx.beginPath();
+    ctx.arc(66, 14, 4, 0, Math.PI * 2);
+    ctx.fillStyle = state.theme.end;
+    ctx.fill();
+    ctx.fillStyle = state.theme.text;
+    ctx.fillText('终点', 74, 18);
   }
+
+  window.setTheme = function(theme) {
+    if (theme) {
+      for (var key in theme) {
+        if (Object.prototype.hasOwnProperty.call(theme, key)) {
+          state.theme[key] = theme[key];
+        }
+      }
+    }
+    render();
+  };
 
   window.updateTrip = function(data) {
     state.track = data.track || [];
