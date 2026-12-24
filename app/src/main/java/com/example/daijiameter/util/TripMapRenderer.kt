@@ -175,10 +175,15 @@ object TripMapRenderer {
       var p = state.track[i];
       rawPoints.push(wgs84ToGcj02(p[0], p[1]));
     }
+
     var cur = null;
     if (state.current) {
       cur = wgs84ToGcj02(state.current.lat, state.current.lng);
+    } else if (rawPoints.length > 0) {
+      // 兜底：有轨迹点但 current 为空时，用最后一个轨迹点表示当前位置
+      cur = rawPoints[rawPoints.length - 1];
     }
+
     var allPoints = rawPoints.slice();
     if (cur) allPoints.push(cur);
 
@@ -186,7 +191,7 @@ object TripMapRenderer {
       ctx.fillStyle = '#574F49';
       ctx.font = '14px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('等待 GPS 定位...', W / 2, H / 2);
+      ctx.fillText('正在获取 GPS 定位...', W / 2, H / 2);
       return;
     }
 

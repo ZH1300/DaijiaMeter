@@ -54,7 +54,7 @@ class TrackingService : Service() {
 
         if (!updatesRequested) {
             updatesRequested = true
-            seedFromLastKnown()
+            TrackingManager.seedFromLastKnown(this)
 
             try {
                 locationManager.requestLocationUpdates(
@@ -81,24 +81,6 @@ class TrackingService : Service() {
         }
 
         return START_STICKY
-    }
-
-    private fun seedFromLastKnown() {
-        try {
-            val now = System.currentTimeMillis()
-            val lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            val lastNet = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            val best = listOfNotNull(lastGps, lastNet)
-                .filter { now - it.time <= 60_000L }
-                .maxByOrNull { it.time }
-                ?: return
-            val acc = if (best.hasAccuracy()) best.accuracy else 30f
-            TrackingManager.seed(best.latitude, best.longitude, acc, best.time)
-        } catch (e: SecurityException) {
-            // 无权限时不做种子锚点
-        } catch (e: Exception) {
-            // ignore
-        }
     }
 
     override fun onDestroy() {

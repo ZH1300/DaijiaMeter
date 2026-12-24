@@ -1,5 +1,11 @@
 package com.example.daijiameter.tracking
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import androidx.core.content.ContextCompat
 import com.example.daijiameter.util.GeoUtils
 
 object TrackingManager {
@@ -81,14 +87,92 @@ object TrackingManager {
         lastProcessedTs = 0L
     }
 
+    /**
+     * 仅用于地图快速显示的上次定位种子，不进入轨迹列表、不参与里程累计。
+     * 只在当前还没有任何位置时设置，避免覆盖已经到达的实时 GPS。
+     */
+    @Synchronized
+    fun seedDisplay(lat: Double, lng: Double, accuracy: Float, ts: Long) {
+        if (!isRunning) return
+        if (accuracy <= 0f || accuracy > 200f) return
+        if (lastPosition != null) return
+        lastPosition = TrackPoint(lat, lng, ts, accuracy)
+    }
+
+    /**
+     * 足够新鲜且精度较好的 lastKnown 可作为轨迹起点与计费锚点。
+     * 里程从 0 开始，不把种子之前的移动计入本单。
+     */
     @Synchronized
     fun seed(lat: Double, lng: Double, accuracy: Float, ts: Long) {
         if (!isRunning || anchorPoint != null) return
-        if (accuracy > 50f || accuracy <= 0f) return
+        if (accuracy <= 0f || accuracy > 50f) return
         val p = TrackPoint(lat, lng, ts, accuracy)
         anchorPoint = p
         lastPosition = p
         track.add(p)
+    }
+
+    /**
+     * 从系统 LocationManager 缓存中快速取上次定位：
+     * 1. 优先选精度可接受且时间最新的点作为地图显示种子；
+     * 2. 只有 60 秒内且精度 <=50m 的点才作为轨迹起点/计费锚点。
+     */
+    fun seedFromLastKnown(context: Context) {
+        if (!isRunning) return
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        val candidates = mutableListOf<Location>()
+
+        for (provider in listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER
+        )) {
+            try {
+                lm.getLastKnownLocation(provider)?.let { candidates.add(it) }
+            } catch (e: SecurityException) {
+                // 忽略无权限 provider
+            } catch (e: Exception) {
+                // 忽略单个 provider 异常
+            }
+        }
+
+        if (candidates.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+
+        val display = candidates
+            .filter {
+                it.hasAccuracy() && it.accuracy > 0f && it.accuracy <= 200f
+            }
+            .maxByOrNull { it.time }
+            ?: candidates.maxByOrNull { it.time }
+
+        if (display != null && lastPosition == null) {
+            val acc = if (display.hasAccuracy()) display.accuracy else 200f
+            seedDisplay(display.latitude, display.longitude, acc, display.time)
+        }
+
+        val fresh = candidates
+            .filter {
+                val age = now - it.time
+                age in 0..60_000L &&
+                    it.hasAccuracy() &&
+                    it.accuracy > 0f &&
+                    it.accuracy <= 50f
+            }
+            .maxByOrNull { it.time }
+
+        if (fresh != null && anchorPoint == null) {
+            seed(fresh.latitude, fresh.longitude, fresh.accuracy, fresh.time)
+        }
     }
 
     @Synchronized

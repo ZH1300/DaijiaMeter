@@ -11,6 +11,7 @@ import android.os.Looper
 import android.view.MenuItem
 import android.view.WindowManager
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -99,6 +100,14 @@ class TripActivity : AppCompatActivity() {
         mapView.settings.domStorageEnabled = false
         mapView.settings.allowFileAccess = false
         mapView.settings.allowContentAccess = false
+        mapView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                // 页面刚加载完时首帧 JS 可能尚未就绪，强制重推一次当前地图状态
+                lastMapPayload = null
+                updateMapIfNeeded()
+            }
+        }
         mapView.loadDataWithBaseURL(
             "https://webrd01.is.autonavi.com/",
             TripMapRenderer.HTML,
@@ -147,6 +156,8 @@ class TripActivity : AppCompatActivity() {
     private fun startTracking() {
         if (!TrackingManager.isRunning) {
             TrackingManager.start()
+            // 立即同步读取系统上次定位，让地图首帧尽快有位置/起点，不等服务启动
+            TrackingManager.seedFromLastKnown(this)
             if (AppPrefs.isVoiceEnabled(this)) {
                 Toast.makeText(this, "开始计费", Toast.LENGTH_SHORT).show()
             }
