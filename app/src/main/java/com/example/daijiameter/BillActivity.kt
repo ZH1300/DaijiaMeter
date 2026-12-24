@@ -1,0 +1,205 @@
+package com.example.daijiameter
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.TextView
+import android.widget.Toast
+import com.example.daijiameter.data.OrderRecord
+import com.example.daijiameter.data.OrderStore
+import com.example.daijiameter.data.Template
+import com.example.daijiameter.data.TemplateStore
+import com.example.daijiameter.fare.FareBreakdown
+import com.example.daijiameter.fare.FareEngine
+import com.example.daijiameter.tracking.TrackingManager
+import com.example.daijiameter.util.BillRenderer
+import com.example.daijiameter.util.GeoUtils
+import java.util.Calendar
+import java.util.Locale
+import java.util.UUID
+
+class BillActivity : Activity() {
+
+    private lateinit var template: Template
+    private var gpsKm: Double = 0.0
+    private var durationMs: Long = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_bill)
+
+        template = TemplateStore.load(this)
+        gpsKm = TrackingManager.gpsKm
+        durationMs = TrackingManager.elapsedMs()
+
+        findViewById<EditText>(R.id.etCorrectedKm).setText(
+            String.format(Locale.US, "%.2f", gpsKm)
+        )
+        findViewById<EditText>(R.id.etWaitMin).setText(
+            String.format(Locale.US, "%.1f", TrackingManager.waitMillis / 60000.0)
+        )
+        findViewById<EditText>(R.id.etExtraFee).setText("0")
+        findViewById<EditText>(R.id.etDiscount).setText("0")
+        findViewById<CheckBox>(R.id.cbNight).isChecked = isNightNow()
+
+        findViewById<Button>(R.id.btnCompute).setOnClickListener {
+            computeAndShow()
+        }
+        findViewById<Button>(R.id.btnShare).setOnClickListener {
+            shareBill()
+        }
+        findViewById<Button>(R.id.btnSave).setOnClickListener {
+            saveOrder()
+        }
+
+        computeAndShow()
+    }
+
+    private fun isNightNow(): Boolean {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return hour >= 22 || hour < 6
+    }
+
+    private data class BillInput(
+        val correctedKm: Double,
+        val waitMin: Double,
+        val night: Boolean,
+        val extraFee: Double,
+        val discount: Double,
+        val breakdown: FareBreakdown
+    )
+
+    private fun computeAll(): BillInput {
+        val corrected = findViewById<EditText>(R.id.etCorrectedKm)
+            .text.toString().toDoubleOrNull() ?: gpsKm
+        val wait = findViewById<EditText>(R.id.etWaitMin)
+            .text.toString().toDoubleOrNull() ?: (TrackingManager.waitMillis / 60000.0)
+        val extra = findViewById<EditText>(R.id.etExtraFee)
+            .text.toString().toDoubleOrNull() ?: 0.0
+        val discount = findViewById<EditText>(R.id.etDiscount)
+            .text.toString().toDoubleOrNull() ?: 0.0
+        val night = findViewById<CheckBox>(R.id.cbNight).isChecked
+
+        val bd = FareEngine.calculate(
+            template = template,
+            km = corrected.coerceAtLeast(0.0),
+            waitMin = wait.coerceAtLeast(0.0),
+            night = night,
+            extraFee = extra.coerceAtLeast(0.0),
+            discount = discount.coerceAtLeast(0.0)
+        )
+        return BillInput(
+            correctedKm = corrected.coerceAtLeast(0.0),
+            waitMin = wait.coerceAtLeast(0.0),
+            night = night,
+            extraFee = extra.coerceAtLeast(0.0),
+            discount = discount.coerceAtLeast(0.0),
+            breakdown = bd
+        )
+    }
+
+    private fun computeAndShow(): BillInput {
+        val input = computeAll()
+        findViewById<TextView>(R.id.tvBreakdown).text = formatBreakdown(input)
+        return input
+    }
+
+    private fun formatBreakdown(input: BillInput): String {
+        val b = input.breakdown
+        return String.format(
+            Locale.US,
+            "GPS里程：%.2f km\n计费里程：%.2f km\n时长：%s\n等候：%.1f 分钟\n\n" +
+                "起步价：%.2f\n里程费：%.2f\n等候费：%.2f\n夜间加价：%.2f\n" +
+                "远途费：%.2f\n路桥/其他：%.2f\n优惠：-%.2f\n合计：%.2f 元",
+            gpsKm,
+            input.correctedKm,
+            formatDuration(durationMs),
+            input.waitMin,
+            b.start,
+            b.kmFee,
+            b.waitFee,
+            b.nightFee,
+            b.longTripFee,
+            b.extraFee,
+            b.discount,
+            b.total
+        )
+    }
+
+    private fun shareBill() {
+        val input = computeAndShow()
+        val lines = listOf(
+            String.format(Locale.US, "GPS里程：%.2f km", gpsKm),
+            String.format(Locale.US, "计费里程：%.2f km", input.correctedKm),
+            "时长：${formatDuration(durationMs)}",
+            String.format(Locale.US, "等候：%.1f 分钟", input.waitMin),
+            String.format(Locale.US, "起步价：%.2f", input.breakdown.start),
+            String.format(Locale.US, "里程费：%.2f", input.breakdown.kmFee),
+            String.format(Locale.US, "等候费：%.2f", input.breakdown.waitFee),
+            String.format(Locale.US, "夜间加价：%.2f", input.breakdown.nightFee),
+            String.format(Locale.US, "远途费：%.2f", input.breakdown.longTripFee),
+            String.format(Locale.US, "路桥/其他：%.2f", input.breakdown.extraFee),
+            String.format(Locale.US, "优惠：-%.2f", input.breakdown.discount)
+        )
+
+        val track = GeoUtils.simplify(TrackingManager.trackSnapshot(), 0.01)
+        val file = BillRenderer.render(
+            context = this,
+            title = "代驾账单",
+            lines = lines,
+            total = input.breakdown.total,
+            track = track
+        )
+
+        val uri = Uri.parse("content://${packageName}.fileprovider/${file.name}")
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "分享账单"))
+    }
+
+    private fun saveOrder() {
+        val input = computeAll()
+        val now = System.currentTimeMillis()
+        val endTime = TrackingManager.endTime.takeIf { it > 0 } ?: now
+        val startTime = TrackingManager.startTime.takeIf { it > 0 } ?: (endTime - durationMs)
+        val track = GeoUtils.simplify(TrackingManager.trackSnapshot(), 0.01)
+
+        val record = OrderRecord(
+            id = UUID.randomUUID().toString(),
+            createdAt = now,
+            startTime = startTime,
+            endTime = endTime,
+            gpsKm = gpsKm,
+            correctedKm = input.correctedKm,
+            waitMin = input.waitMin,
+            night = input.night,
+            extraFee = input.extraFee,
+            discount = input.discount,
+            total = input.breakdown.total,
+            breakdownText = formatBreakdown(input),
+            template = template,
+            track = track
+        )
+        OrderStore.append(this, record)
+        Toast.makeText(this, "已保存到历史订单", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val s = ms / 1000
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, sec)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, sec)
+        }
+    }
+}
