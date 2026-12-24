@@ -29,6 +29,7 @@
         <item name="android:navigationBarColor">@color/surface_dark</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowAnimationStyle">@style/Animation.Daijia.Simple</item>
         <item name="materialCardViewStyle">@style/Widget.Daijia.Card</item>
     </style>
 </resources>

@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(this, target)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(intent)
+        overridePendingTransition(0, 0)
         finish()
     }
 
@@ -94,9 +95,12 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         currentTemplate = TemplateStore.load(this)
         val t = currentTemplate
-        findViewById<TextView>(R.id.tvTemplateName).text =
+        val nameText =
             "${t.name} · 起步 ${formatNum(t.startPrice)} 元（含 ${formatNum(t.startKm)} 公里）"
-        findViewById<TextView>(R.id.tvTemplateDetail).text = buildString {
+        val nameView = findViewById<TextView>(R.id.tvTemplateName)
+        if (nameView.text?.toString() != nameText) nameView.text = nameText
+
+        val detailText = buildString {
             append("里程 ${formatNum(t.kmPrice)} 元/公里 · 免费等候 ${formatNum(t.freeWaitMin)} 分钟 · 等候 ${formatNum(t.waitPricePerMin)} 元/分钟\n")
             append("夜间加价：${if (t.nightEnabled) "${formatNum(t.nightSurcharge)} 元/单" else "未启用"}\n")
             append(
@@ -109,6 +113,8 @@ class MainActivity : AppCompatActivity() {
                 }"
             )
         }
+        val detailView = findViewById<TextView>(R.id.tvTemplateDetail)
+        if (detailView.text?.toString() != detailText) detailView.text = detailText
 
         refreshRunningState()
         handler.removeCallbacks(ticker)
@@ -162,38 +168,50 @@ class MainActivity : AppCompatActivity() {
                 discount = 0.0
             )
 
-            tvLiveTitle.text = if (paused) "行程已暂停" else "行程计费中"
-            tvLiveInfo.text = String.format(
+            val title = if (paused) "行程已暂停" else "行程计费中"
+            if (tvLiveTitle.text?.toString() != title) tvLiveTitle.text = title
+
+            val info = String.format(
                 Locale.US,
                 "里程 %.2f 公里 · 时长 %s\n预计费用 ¥%.2f（未含附加费）",
                 km,
                 formatDuration(TrackingManager.elapsedMs()),
                 estimate.total
             )
+            if (tvLiveInfo.text?.toString() != info) tvLiveInfo.text = info
 
             if (paused) {
-                styleStartButton(
-                    text = "已暂停 · 返回计费",
-                    iconRes = R.drawable.ic_play,
-                    bgColor = primaryContainer,
-                    contentColor = onPrimaryContainer
-                )
+                val target = "已暂停 · 返回计费"
+                if (btnStart.text?.toString() != target) {
+                    styleStartButton(
+                        text = target,
+                        iconRes = R.drawable.ic_play,
+                        bgColor = primaryContainer,
+                        contentColor = onPrimaryContainer
+                    )
+                }
             } else {
+                val target = "计费中 · 返回计费"
+                if (btnStart.text?.toString() != target) {
+                    styleStartButton(
+                        text = target,
+                        iconRes = R.drawable.ic_car,
+                        bgColor = primary,
+                        contentColor = onPrimary
+                    )
+                }
+            }
+        } else {
+            cardLiveStatus.visibility = View.GONE
+            val target = "开始计费"
+            if (btnStart.text?.toString() != target) {
                 styleStartButton(
-                    text = "计费中 · 返回计费",
-                    iconRes = R.drawable.ic_car,
+                    text = target,
+                    iconRes = R.drawable.ic_play,
                     bgColor = primary,
                     contentColor = onPrimary
                 )
             }
-        } else {
-            cardLiveStatus.visibility = View.GONE
-            styleStartButton(
-                text = "开始计费",
-                iconRes = R.drawable.ic_play,
-                bgColor = primary,
-                contentColor = onPrimary
-            )
         }
     }
 

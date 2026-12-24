@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MenuItem
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -119,10 +120,14 @@ class TripActivity : AppCompatActivity() {
     private fun setupMap() {
         mapView = findViewById(R.id.mapView)
         mapView.setBackgroundColor(Color.TRANSPARENT)
+        mapView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         mapView.settings.javaScriptEnabled = true
         mapView.settings.domStorageEnabled = false
         mapView.settings.allowFileAccess = false
         mapView.settings.allowContentAccess = false
+        mapView.settings.setSupportZoom(false)
+        mapView.settings.builtInZoomControls = false
+        mapView.settings.displayZoomControls = false
         mapView.overScrollMode = WebView.OVER_SCROLL_NEVER
         mapView.setOnTouchListener { v, event ->
             if (event.action == MotionEvent.ACTION_DOWN) {
@@ -149,15 +154,14 @@ class TripActivity : AppCompatActivity() {
     }
 
     private fun bindRuleCard() {
-        findViewById<TextView>(R.id.tvRuleTitle).text = "计费规则 · ${template.name}"
-        findViewById<TextView>(R.id.tvRuleStart).text =
+        setTextIfChanged(R.id.tvRuleTitle, "计费规则 · ${template.name}")
+        setTextIfChanged(
+            R.id.tvRuleStart,
             "起步价（含 ${formatNum(template.startKm)} 公里）"
-        findViewById<TextView>(R.id.tvRuleStartPrice).text =
-            "¥${formatNum(template.startPrice)}"
-        findViewById<TextView>(R.id.tvRuleKmPrice).text =
-            "¥${formatNum(template.kmPrice)}"
-        findViewById<TextView>(R.id.tvRuleWaitPrice).text =
-            "¥${formatNum(template.waitPricePerMin)}"
+        )
+        setTextIfChanged(R.id.tvRuleStartPrice, "¥${formatNum(template.startPrice)}")
+        setTextIfChanged(R.id.tvRuleKmPrice, "¥${formatNum(template.kmPrice)}")
+        setTextIfChanged(R.id.tvRuleWaitPrice, "¥${formatNum(template.waitPricePerMin)}")
     }
 
     private fun togglePause() {
@@ -264,37 +268,61 @@ class TripActivity : AppCompatActivity() {
             discount = 0.0
         )
 
-        findViewById<TextView>(R.id.tvDuration).text =
+        setTextIfChanged(
+            R.id.tvDuration,
             formatDuration(TrackingManager.elapsedMs(), forceHours = true)
-        findViewById<TextView>(R.id.tvGpsKm).text =
-            String.format(Locale.US, "%.2f 公里", km)
-        findViewById<TextView>(R.id.tvEstimateFare).text =
-            String.format(Locale.US, "¥%.2f", estimate.total)
-        findViewById<TextView>(R.id.tvWaitInfo).text =
+        )
+        setTextIfChanged(R.id.tvGpsKm, String.format(Locale.US, "%.2f 公里", km))
+        setTextIfChanged(R.id.tvEstimateFare, String.format(Locale.US, "¥%.2f", estimate.total))
+        setTextIfChanged(
+            R.id.tvWaitInfo,
             "等候时长：${formatDuration(TrackingManager.waitMillis, forceHours = false)}"
+        )
 
         val btnWait = findViewById<MaterialButton>(R.id.btnWait)
-        btnWait.text = if (TrackingManager.isWaiting) "结束等候" else "开始等候"
+        val waitText = if (TrackingManager.isWaiting) "结束等候" else "开始等候"
+        if (btnWait.text?.toString() != waitText) {
+            btnWait.text = waitText
+        }
 
         val btnPause = findViewById<MaterialButton>(R.id.btnPause)
         val tvStatus = findViewById<TextView>(R.id.tvStatus)
         val pauseMenuItem = toolbar.menu.findItem(R.id.action_pause)
 
         if (TrackingManager.isPaused) {
-            btnPause.text = "继续计费"
-            btnPause.setIconResource(R.drawable.ic_play)
+            val pauseText = "继续计费"
+            if (btnPause.text?.toString() != pauseText) {
+                btnPause.text = pauseText
+                btnPause.setIconResource(R.drawable.ic_play)
+            }
             pauseMenuItem?.title = "继续"
-            tvStatus.text = "计费已暂停 · 已拦截漂移 ${TrackingManager.filteredDriftCount} 次"
+            setTextIfChanged(
+                R.id.tvStatus,
+                "计费已暂停 · 已拦截漂移 ${TrackingManager.filteredDriftCount} 次"
+            )
         } else {
-            btnPause.text = "暂停计费"
-            btnPause.setIconResource(R.drawable.ic_pause)
+            val pauseText = "暂停计费"
+            if (btnPause.text?.toString() != pauseText) {
+                btnPause.text = pauseText
+                btnPause.setIconResource(R.drawable.ic_pause)
+            }
             pauseMenuItem?.title = "暂停"
             val mode = if (TrackingManager.isWaiting) "等候计时中" else "GPS 轨迹记录中"
-            tvStatus.text = "$mode · 已拦截漂移 ${TrackingManager.filteredDriftCount} 次"
+            setTextIfChanged(
+                R.id.tvStatus,
+                "$mode · 已拦截漂移 ${TrackingManager.filteredDriftCount} 次"
+            )
         }
 
         pushTheme()
         pushTripData()
+    }
+
+    private fun setTextIfChanged(id: Int, text: String) {
+        val tv = findViewById<TextView>(id)
+        if (tv.text?.toString() != text) {
+            tv.text = text
+        }
     }
 
     private fun isNightNow(): Boolean {

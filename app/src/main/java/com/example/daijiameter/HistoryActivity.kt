@@ -164,6 +164,7 @@ class HistoryActivity : AppCompatActivity() {
         val intent = Intent(this, target)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(intent)
+        overridePendingTransition(0, 0)
         finish()
     }
 
@@ -343,7 +344,9 @@ class HistoryActivity : AppCompatActivity() {
         }
 
         dialog.setOnDismissListener {
-            if (!isFinishing && !isDestroyed) refreshList()
+            listContainer.post {
+                if (!isFinishing && !isDestroyed) refreshList()
+            }
         }
 
         if (o.hasStart() && startName.isBlank()) {

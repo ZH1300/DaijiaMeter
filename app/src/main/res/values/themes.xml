@@ -29,7 +29,15 @@
         <item name="android:navigationBarColor">@color/surface_light</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowAnimationStyle">@style/Animation.Daijia.Simple</item>
         <item name="materialCardViewStyle">@style/Widget.Daijia.Card</item>
+    </style>
+
+    <style name="Animation.Daijia.Simple" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/fade_out</item>
     </style>
 
     <style name="Widget.Daijia.Card" parent="Widget.Material3.CardView.Outlined">

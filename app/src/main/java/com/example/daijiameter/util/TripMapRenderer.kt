@@ -51,6 +51,17 @@ object TripMapRenderer {
   };
   var tiles = {};
   var tileOrder = [];
+  var renderPending = false;
+  var raf = window.requestAnimationFrame || function(fn) { return setTimeout(fn, 16); };
+
+  function scheduleRender() {
+    if (renderPending) return;
+    renderPending = true;
+    raf(function() {
+      renderPending = false;
+      render();
+    });
+  }
 
   var PI = Math.PI;
   var A = 6378245.0;
@@ -168,7 +179,7 @@ object TripMapRenderer {
       rec = { img: img, loaded: false, failed: false };
       tiles[key] = rec;
       tileOrder.push(key);
-      if (tileOrder.length > 100) {
+      if (tileOrder.length > 80) {
         var oldKey = tileOrder.shift();
         if (oldKey && oldKey !== key) {
           delete tiles[oldKey];
@@ -176,7 +187,7 @@ object TripMapRenderer {
       }
       img.onload = function() {
         rec.loaded = true;
-        render();
+        scheduleRender();
       };
       img.onerror = function() {
         rec.failed = true;
@@ -325,7 +336,6 @@ object TripMapRenderer {
       ctx.fill();
     }
 
-    // 图例
     ctx.font = '11px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillStyle = state.theme.text;
@@ -351,23 +361,27 @@ object TripMapRenderer {
         }
       }
     }
-    render();
+    scheduleRender();
   };
 
   window.updateTrip = function(data) {
     state.track = data.track || [];
     state.current = data.current || null;
     state.accuracy = data.accuracy || 0;
-    render();
+    scheduleRender();
   };
 
   window.onresize = function() {
     resize();
-    render();
+    scheduleRender();
   };
 
   resize();
-  render();
+  scheduleRender();
+  window.addEventListener('load', function() {
+    resize();
+    scheduleRender();
+  });
 })();
 </script>
 </body>

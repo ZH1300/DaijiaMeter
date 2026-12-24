@@ -65,6 +65,12 @@ object TrackingManager {
     private var pendingPoint: TrackPoint? = null
     private var lastProcessedTs: Long = 0L
 
+    // 静止/起步确认与防漂移状态
+    private var isMoving: Boolean = false
+    private val pendingRun = mutableListOf<TrackPoint>()
+    private var lowSpeedCount: Int = 0
+    private var lastMoveConfirmTs: Long = 0L
+
     val isWaiting: Boolean
         get() = synchronized(this) { waitStart > 0L }
 
@@ -92,6 +98,10 @@ object TrackingManager {
         prevAnchor = null
         pendingPoint = null
         lastProcessedTs = 0L
+        isMoving = false
+        pendingRun.clear()
+        lowSpeedCount = 0
+        lastMoveConfirmTs = 0L
     }
 
     @Synchronized
@@ -99,23 +109,34 @@ object TrackingManager {
         templateSnapshot = template
     }
 
+    /**
+     * 仅用于地图首次显示的占位种子，不进入轨迹、不参与计费。
+     */
     @Synchronized
     fun seedDisplay(lat: Double, lng: Double, accuracy: Float, ts: Long) {
         if (!isRunning) return
-        if (accuracy <= 0f || accuracy > 200f) return
+        if (accuracy <= 0f || accuracy > 150f) return
         if (lastPosition != null) return
         lastPosition = TrackPoint(lat, lng, ts, accuracy, segmentStart = false)
     }
 
+    /**
+     * 仅足够新鲜、精度好的 GPS 缓存点才作为起点锚点。
+     */
     @Synchronized
     fun seed(lat: Double, lng: Double, accuracy: Float, ts: Long) {
         if (!isRunning || anchorPoint != null) return
-        if (accuracy <= 0f || accuracy > 50f) return
+        if (accuracy <= 0f || accuracy > 25f) return
         val p = TrackPoint(lat, lng, ts, accuracy, segmentStart = true)
         anchorPoint = p
         lastPosition = p
         track.add(p)
         lastProcessedTs = maxOf(lastProcessedTs, ts)
+        lastMoveConfirmTs = ts
+        isMoving = false
+        pendingRun.clear()
+        pendingPoint = null
+        lowSpeedCount = 0
     }
 
     fun seedFromLastKnown(context: Context) {
@@ -150,8 +171,8 @@ object TrackingManager {
         val display = candidates
             .filter {
                 val age = now - it.time
-                age in -60_000L..600_000L &&
-                    it.hasAccuracy() && it.accuracy > 0f && it.accuracy <= 200f
+                age in -60_000L..120_000L &&
+                    it.hasAccuracy() && it.accuracy in 1f..150f
             }
             .maxByOrNull { it.time }
 
@@ -162,8 +183,9 @@ object TrackingManager {
         val fresh = candidates
             .filter {
                 val age = now - it.time
-                age in 0..60_000L &&
-                    it.hasAccuracy() && it.accuracy > 0f && it.accuracy <= 50f
+                age in 0..15_000L &&
+                    it.provider == LocationManager.GPS_PROVIDER &&
+                    it.hasAccuracy() && it.accuracy in 1f..25f
             }
             .maxByOrNull { it.time }
 
@@ -178,6 +200,10 @@ object TrackingManager {
         if (waitStart > 0L) stopWait()
         isPaused = true
         pauseStart = System.currentTimeMillis()
+        pendingPoint = null
+        pendingRun.clear()
+        isMoving = false
+        lowSpeedCount = 0
     }
 
     @Synchronized
@@ -190,11 +216,14 @@ object TrackingManager {
         pauseStart = 0L
         isPaused = false
 
-        // 暂停期间车辆可能移动，恢复后重新建立锚点，不计入暂停里程
+        // 暂停期间车辆可能移动，恢复后重新建段，不把暂停位移计入里程
         anchorPoint = null
         prevAnchor = null
         pendingPoint = null
-        lastProcessedTs = 0L
+        pendingRun.clear()
+        isMoving = false
+        lowSpeedCount = 0
+        lastMoveConfirmTs = 0L
     }
 
     @Synchronized
@@ -228,6 +257,10 @@ object TrackingManager {
         prevAnchor = null
         pendingPoint = null
         lastProcessedTs = 0L
+        isMoving = false
+        pendingRun.clear()
+        lowSpeedCount = 0
+        lastMoveConfirmTs = 0L
     }
 
     @Synchronized
@@ -282,6 +315,9 @@ object TrackingManager {
         result
     }
 
+    private fun distanceMeters(a: TrackPoint, b: TrackPoint): Double =
+        GeoUtils.haversine(a.lat, a.lng, b.lat, b.lng) * 1000.0
+
     @Synchronized
     fun onLocation(
         lat: Double,
@@ -293,94 +329,197 @@ object TrackingManager {
     ) {
         if (!isRunning || isPaused) return
 
-        if (accuracy <= 0f || accuracy > 50f) {
-            filteredDriftCount++
+        // 非 GPS 点只允许首次占位显示，不参与轨迹与计费
+        if (!isGps) {
+            if (anchorPoint == null && lastPosition == null && accuracy in 1f..80f) {
+                seedDisplay(lat, lng, accuracy, ts)
+            }
             return
         }
-        if (!isGps && accuracy > 25f) {
-            filteredDriftCount++
-            return
-        }
+
         if (ts <= lastProcessedTs) return
         lastProcessedTs = ts
 
-        val curr = TrackPoint(lat, lng, ts, accuracy)
-        lastPosition = curr
+        val maxAcc = if (anchorPoint == null) 45f else 35f
+        if (accuracy <= 0f || accuracy > maxAcc) {
+            filteredDriftCount++
+            return
+        }
 
+        val curr = TrackPoint(lat, lng, ts, accuracy, segmentStart = false)
         val anchor = anchorPoint
         if (anchor == null) {
-            val startPoint = curr.copy(segmentStart = true)
-            anchorPoint = startPoint
-            lastPosition = startPoint
-            track.add(startPoint)
+            val start = curr.copy(segmentStart = true)
+            anchorPoint = start
+            lastPosition = start
+            isMoving = false
+            pendingRun.clear()
+            pendingPoint = null
+            lowSpeedCount = 0
+            lastMoveConfirmTs = ts
+            track.add(start)
             return
         }
 
         val dtSec = (ts - anchor.ts) / 1000.0
         if (dtSec < 1.0) return
 
-        val rawDistM = GeoUtils.haversine(anchor.lat, anchor.lng, lat, lng) * 1000.0
+        val rawDistM = distanceMeters(anchor, curr)
         val anchorAcc = if (anchor.accuracy > 0f) anchor.accuracy else 20f
         val avgAcc = (anchorAcc + accuracy) / 2f
-        val noiseRadiusM = (avgAcc * 1.4).coerceIn(15.0, 45.0)
 
-        val speedKmh = (rawDistM / dtSec) * 3.6
+        val speedKmh = if (dtSec > 0.0) (rawDistM / dtSec) * 3.6 else 0.0
         if (speedKmh > 130.0) {
             filteredDriftCount++
             return
         }
 
-        if (speedMps in 0f..0.25f && rawDistM < noiseRadiusM * 1.5) {
-            filteredDriftCount++
-            return
-        }
-
-        if (rawDistM < noiseRadiusM) {
-            filteredDriftCount++
-            return
-        }
-
-        val prev = prevAnchor
-        if (pendingPoint == null && prev != null) {
-            val backDistM = GeoUtils.haversine(prev.lat, prev.lng, lat, lng) * 1000.0
-            if (backDistM < noiseRadiusM * 1.2) {
+        if (!isMoving) {
+            val stationaryNoise = (avgAcc * 1.8f).coerceIn(22.0, 50.0)
+            if (speedMps in 0f..0.8f && rawDistM < stationaryNoise * 1.2) {
                 filteredDriftCount++
                 return
             }
+            if (rawDistM < stationaryNoise) {
+                filteredDriftCount++
+                return
+            }
+
+            pendingRun.add(curr)
+            while (pendingRun.size > 2 && ts - pendingRun.first().ts > 12_000L) {
+                pendingRun.removeAt(0)
+            }
+            if (pendingRun.size < 4) return
+
+            val runFirst = pendingRun.first()
+            val runLast = pendingRun.last()
+            val runDurationSec = (runLast.ts - runFirst.ts) / 1000.0
+            if (runDurationSec < 6.0) return
+
+            var runPathOnly = 0.0
+            var validSteps = true
+            for (i in 1 until pendingRun.size) {
+                val d = distanceMeters(pendingRun[i - 1], pendingRun[i])
+                if (d < 1.5) validSteps = false
+                runPathOnly += d
+            }
+            val straightDistM = distanceMeters(runFirst, runLast)
+            val straightness = if (runPathOnly > 0.0) straightDistM / runPathOnly else 0.0
+            val runAvgSpeedKmh = (straightDistM / runDurationSec) * 3.6
+            val totalFromAnchor = distanceMeters(anchor, runLast)
+            val enoughDistance = totalFromAnchor >= maxOf(stationaryNoise * 2.0, 40.0)
+
+            if (validSteps && enoughDistance &&
+                runAvgSpeedKmh >= 4.0 && runAvgSpeedKmh <= 120.0 &&
+                straightness >= 0.8
+            ) {
+                var addedM = distanceMeters(anchor, runFirst)
+                for (i in 1 until pendingRun.size) {
+                    addedM += distanceMeters(pendingRun[i - 1], pendingRun[i])
+                }
+                gpsKm += addedM / 1000.0
+                prevAnchor = anchor
+                anchorPoint = runLast
+                lastPosition = runLast
+                isMoving = true
+                lowSpeedCount = 0
+                lastMoveConfirmTs = runLast.ts
+                for (p in pendingRun) {
+                    track.add(p.copy(segmentStart = false))
+                }
+                pendingRun.clear()
+                pendingPoint = null
+            } else if (pendingRun.size >= 8) {
+                val last = pendingRun.last()
+                pendingRun.clear()
+                pendingRun.add(last)
+            }
+            return
+        }
+
+        val movingNoise = (avgAcc * 1.15f).coerceIn(12.0, 28.0)
+
+        if (ts - lastMoveConfirmTs > 25_000L && rawDistM < movingNoise * 3) {
+            isMoving = false
+            pendingRun.clear()
+            pendingPoint = null
+            lowSpeedCount = 0
+            lastPosition = anchor
+            filteredDriftCount++
+            return
+        }
+
+        if (rawDistM < movingNoise) {
+            filteredDriftCount++
+            lowSpeedCount++
+            if (lowSpeedCount >= 4) {
+                isMoving = false
+                pendingRun.clear()
+                pendingPoint = null
+                lowSpeedCount = 0
+                lastPosition = anchor
+            }
+            return
+        }
+
+        if (speedMps in 0f..0.3f && rawDistM < movingNoise * 1.8) {
+            filteredDriftCount++
+            lowSpeedCount++
+            if (lowSpeedCount >= 4) {
+                isMoving = false
+                pendingRun.clear()
+                pendingPoint = null
+                lowSpeedCount = 0
+                lastPosition = anchor
+            }
+            return
         }
 
         val pending = pendingPoint
         if (pending == null) {
+            if (rawDistM >= movingNoise * 1.2) {
+                pendingPoint = curr
+            }
+            return
+        }
+
+        if (ts - pending.ts > 10_000L) {
             pendingPoint = curr
+            filteredDriftCount++
             return
         }
 
         val dtPendingSec = (ts - pending.ts) / 1000.0
         if (dtPendingSec < 1.0) return
 
-        val stepPendingM = GeoUtils.haversine(pending.lat, pending.lng, lat, lng) * 1000.0
-        val pendingSpeedKmh = (stepPendingM / dtPendingSec) * 3.6
-        if (pendingSpeedKmh > 130.0) {
+        val stepM = distanceMeters(pending, curr)
+        val stepSpeedKmh = (stepM / dtPendingSec) * 3.6
+        if (stepSpeedKmh > 130.0) {
             pendingPoint = curr
             filteredDriftCount++
             return
         }
 
-        if (stepPendingM < noiseRadiusM * 0.35) {
-            val fromAnchorM = GeoUtils.haversine(anchor.lat, anchor.lng, lat, lng) * 1000.0
-            pendingPoint = if (fromAnchorM < noiseRadiusM * 1.1) null else curr
+        if (stepM < movingNoise * 0.35) {
             filteredDriftCount++
             return
         }
 
-        val d1Km = GeoUtils.haversine(anchor.lat, anchor.lng, pending.lat, pending.lng)
-        val d2Km = GeoUtils.haversine(pending.lat, pending.lng, lat, lng)
-        gpsKm += d1Km + d2Km
+        val distPendingFromAnchor = distanceMeters(anchor, pending)
+        val distCurrFromAnchor = distanceMeters(anchor, curr)
+        if (distCurrFromAnchor <= distPendingFromAnchor + movingNoise * 0.15) {
+            filteredDriftCount++
+            return
+        }
 
+        gpsKm += (distPendingFromAnchor + stepM) / 1000.0
         prevAnchor = anchor
         anchorPoint = curr
+        lastPosition = curr
         pendingPoint = null
-        track.add(pending)
-        track.add(curr)
+        lowSpeedCount = 0
+        lastMoveConfirmTs = ts
+        track.add(pending.copy(segmentStart = false))
+        track.add(curr.copy(segmentStart = false))
     }
 }
