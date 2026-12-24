@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import java.io.File
@@ -156,7 +157,7 @@ object BillRenderer {
                 mapBottom - ((lat - minLat) / spanLat * (mapBottom - mapTop)).toFloat()
 
             if (track.size >= 2) {
-                val path = android.graphics.Path()
+                val path = Path()
                 val first = track.first()
                 path.moveTo(px(first.lng), py(first.lat))
                 for (i in 1 until track.size) {
@@ -212,8 +213,12 @@ object BillRenderer {
         }
 
         val file = File(context.cacheDir, "bill_${System.currentTimeMillis()}.png")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        try {
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } finally {
+            bitmap.recycle()
         }
         return file
     }

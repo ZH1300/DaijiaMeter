@@ -1,0 +1,316 @@
+package com.example.daijiameter
+
+import android.app.AlertDialog
+import android.content.DialogInterface
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.fragment.app.Fragment
+import com.example.daijiameter.data.Template
+import com.example.daijiameter.data.TemplateStore
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import java.util.Locale
+
+class SettingsFragment : Fragment() {
+
+    private var template: Template = Template()
+    private var activeDialog: AlertDialog? = null
+
+    private var tvStartPrice: TextView? = null
+    private var tvStartKm: TextView? = null
+    private var tvKmPrice: TextView? = null
+    private var tvWaitPrice: TextView? = null
+    private var tvNightAndLongTrip: TextView? = null
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        return inflater.inflate(R.layout.fragment_settings, container, false)
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val ctx = requireContext()
+
+        template = TemplateStore.load(ctx)
+
+        tvStartPrice = view.findViewById(R.id.tvStartPrice)
+        tvStartKm = view.findViewById(R.id.tvStartKm)
+        tvKmPrice = view.findViewById(R.id.tvKmPrice)
+        tvWaitPrice = view.findViewById(R.id.tvWaitPrice)
+        tvNightAndLongTrip = view.findViewById(R.id.tvNightAndLongTrip)
+
+        view.findViewById<MaterialToolbar>(R.id.toolbar)
+
+        view.findViewById<LinearLayout>(R.id.rowStartPrice).setOnClickListener {
+            editNumber(
+                title = "修改起步价",
+                hint = "金额（元）",
+                helper = "每次代驾的基础起步费用",
+                current = template.startPrice
+            ) { v ->
+                template.startPrice = v
+                saveTemplate()
+            }
+        }
+
+        view.findViewById<LinearLayout>(R.id.rowStartKm).setOnClickListener {
+            editNumber(
+                title = "修改起步含公里",
+                hint = "公里数（km）",
+                helper = "起步价包含的行驶公里数",
+                current = template.startKm
+            ) { v ->
+                template.startKm = v
+                saveTemplate()
+            }
+        }
+
+        view.findViewById<LinearLayout>(R.id.rowKmPrice).setOnClickListener {
+            editNumber(
+                title = "修改超出里程单价",
+                hint = "单价（元/公里）",
+                helper = "超出起步里程后的每公里单价",
+                current = template.kmPrice
+            ) { v ->
+                template.kmPrice = v
+                saveTemplate()
+            }
+        }
+
+        view.findViewById<LinearLayout>(R.id.rowWaitPrice).setOnClickListener {
+            editNumber(
+                title = "修改等候费单价",
+                hint = "单价（元/分钟）",
+                helper = "超出免费等候后的每分钟费用",
+                current = template.waitPricePerMin
+            ) { v ->
+                template.waitPricePerMin = v
+                saveTemplate()
+            }
+        }
+
+        view.findViewById<LinearLayout>(R.id.rowNightAndLongTrip).setOnClickListener {
+            showNightAndLongTripDialog()
+        }
+
+        val swKeepOn = view.findViewById<MaterialSwitch>(R.id.switchKeepScreenOn)
+        swKeepOn.isChecked = AppPrefs.isKeepScreenOn(ctx)
+        swKeepOn.setOnCheckedChangeListener { _, checked ->
+            AppPrefs.setKeepScreenOn(ctx, checked)
+        }
+
+        val swVoice = view.findViewById<MaterialSwitch>(R.id.switchVoice)
+        swVoice.isChecked = AppPrefs.isVoiceEnabled(ctx)
+        swVoice.setOnCheckedChangeListener { _, checked ->
+            AppPrefs.setVoiceEnabled(ctx, checked)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val ctx = context ?: return
+        template = TemplateStore.load(ctx)
+        refreshValues()
+    }
+
+    override fun onDestroyView() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        tvStartPrice = null
+        tvStartKm = null
+        tvKmPrice = null
+        tvWaitPrice = null
+        tvNightAndLongTrip = null
+        super.onDestroyView()
+    }
+
+    private fun refreshValues() {
+        tvStartPrice?.text = "${formatNum(template.startPrice)} 元"
+        tvStartKm?.text = "${formatNum(template.startKm)} 公里"
+        tvKmPrice?.text = "${formatNum(template.kmPrice)} 元/公里"
+        tvWaitPrice?.text = "${formatNum(template.waitPricePerMin)} 元/分钟"
+
+        val nightText = if (template.nightEnabled) {
+            "夜间 +${formatNum(template.nightSurcharge)} 元"
+        } else {
+            "夜间未启用"
+        }
+        val longTripText = if (template.longTripEnabled) {
+            "远途超 ${formatNum(template.longTripThresholdKm)} km 每 10km +${formatNum(template.longTripPricePer10Km)} 元"
+        } else {
+            "远途未启用"
+        }
+        tvNightAndLongTrip?.text = "$nightText\n$longTripText"
+    }
+
+    private fun editNumber(
+        title: String,
+        hint: String,
+        helper: String,
+        current: Double,
+        onSaved: (Double) -> Unit
+    ) {
+        val ctx = context ?: return
+        val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_edit_number, null)
+        val til = view.findViewById<TextInputLayout>(R.id.tilEditNumber)
+        val et = view.findViewById<TextInputEditText>(R.id.etEditNumber)
+
+        til.hint = hint
+        til.helperText = helper
+        et.setText(formatEditValue(current))
+        et.setSelection(et.text?.length ?: 0)
+
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle(title)
+            .setView(view)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val raw = et.text?.toString()?.trim().orEmpty()
+                val v = raw.toDoubleOrNull()
+                if (v == null || v < 0.0) {
+                    til.error = "请输入有效的大于等于 0 的数字"
+                } else {
+                    til.error = null
+                    onSaved(v)
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        activeDialog = dialog
+        dialog.show()
+    }
+
+    private fun showNightAndLongTripDialog() {
+        val ctx = context ?: return
+        val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_night_long_trip, null)
+        val swNight = view.findViewById<MaterialSwitch>(R.id.swNightEnabled)
+        val tilNight = view.findViewById<TextInputLayout>(R.id.tilNightSurcharge)
+        val etNight = view.findViewById<TextInputEditText>(R.id.etNightSurcharge)
+
+        val swLongTrip = view.findViewById<MaterialSwitch>(R.id.swLongTripEnabled)
+        val tilThreshold = view.findViewById<TextInputLayout>(R.id.tilLongTripThreshold)
+        val etThreshold = view.findViewById<TextInputEditText>(R.id.etLongTripThreshold)
+        val tilPrice = view.findViewById<TextInputLayout>(R.id.tilLongTripPrice)
+        val etPrice = view.findViewById<TextInputEditText>(R.id.etLongTripPrice)
+
+        swNight.isChecked = template.nightEnabled
+        etNight.setText(formatEditValue(template.nightSurcharge))
+
+        swLongTrip.isChecked = template.longTripEnabled
+        etThreshold.setText(formatEditValue(template.longTripThresholdKm))
+        etPrice.setText(formatEditValue(template.longTripPricePer10Km))
+
+        fun syncEnabledState() {
+            tilNight.isEnabled = swNight.isChecked
+            etNight.isEnabled = swNight.isChecked
+            tilThreshold.isEnabled = swLongTrip.isChecked
+            etThreshold.isEnabled = swLongTrip.isChecked
+            tilPrice.isEnabled = swLongTrip.isChecked
+            etPrice.isEnabled = swLongTrip.isChecked
+        }
+        syncEnabledState()
+
+        swNight.setOnCheckedChangeListener { _, _ -> syncEnabledState() }
+        swLongTrip.setOnCheckedChangeListener { _, _ -> syncEnabledState() }
+
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle("夜间 / 远途加价")
+            .setView(view)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                var valid = true
+
+                val nightEnabled = swNight.isChecked
+                val nightSurcharge = etNight.text?.toString()?.trim().orEmpty().toDoubleOrNull()
+                if (nightEnabled) {
+                    if (nightSurcharge == null || nightSurcharge < 0.0) {
+                        tilNight.error = "请输入有效金额"
+                        valid = false
+                    } else {
+                        tilNight.error = null
+                    }
+                }
+
+                val longTripEnabled = swLongTrip.isChecked
+                val threshold = etThreshold.text?.toString()?.trim().orEmpty().toDoubleOrNull()
+                val longPrice = etPrice.text?.toString()?.trim().orEmpty().toDoubleOrNull()
+                if (longTripEnabled) {
+                    if (threshold == null || threshold <= 0.0) {
+                        tilThreshold.error = "请输入大于 0 的阈值"
+                        valid = false
+                    } else {
+                        tilThreshold.error = null
+                    }
+                    if (longPrice == null || longPrice < 0.0) {
+                        tilPrice.error = "请输入有效金额"
+                        valid = false
+                    } else {
+                        tilPrice.error = null
+                    }
+                }
+
+                if (!valid) return@setOnClickListener
+
+                template.nightEnabled = nightEnabled
+                if (nightSurcharge != null) template.nightSurcharge = nightSurcharge
+
+                template.longTripEnabled = longTripEnabled
+                if (threshold != null) template.longTripThresholdKm = threshold
+                if (longPrice != null) template.longTripPricePer10Km = longPrice
+
+                saveTemplate()
+                dialog.dismiss()
+            }
+        }
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        activeDialog = dialog
+        dialog.show()
+    }
+
+    private fun saveTemplate() {
+        val ctx = context ?: return
+        TemplateStore.save(ctx, template)
+        refreshValues()
+        Toast.makeText(ctx, "已保存计费规则", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun formatEditValue(v: Double): String {
+        return if (v % 1.0 == 0.0) {
+            v.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", v)
+        }
+    }
+
+    private fun formatNum(v: Double): String {
+        return if (v % 1.0 == 0.0) {
+            v.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", v)
+        }
+    }
+}
