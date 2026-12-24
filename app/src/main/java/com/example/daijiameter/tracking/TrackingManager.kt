@@ -183,7 +183,7 @@ object TrackingManager {
         val fresh = candidates
             .filter {
                 val age = now - it.time
-                age in 0..15_000L &&
+                age in 0L..15_000L &&
                     it.provider == LocationManager.GPS_PROVIDER &&
                     it.hasAccuracy() && it.accuracy in 1f..25f
             }
@@ -375,7 +375,7 @@ object TrackingManager {
         }
 
         if (!isMoving) {
-            val stationaryNoise = (avgAcc * 1.8f).coerceIn(22.0, 50.0)
+            val stationaryNoise = (avgAcc * 1.8f).coerceIn(22f, 50f)
             if (speedMps in 0f..0.8f && rawDistM < stationaryNoise * 1.2) {
                 filteredDriftCount++
                 return
@@ -437,7 +437,7 @@ object TrackingManager {
             return
         }
 
-        val movingNoise = (avgAcc * 1.15f).coerceIn(12.0, 28.0)
+        val movingNoise = (avgAcc * 1.15f).coerceIn(12f, 28f)
 
         if (ts - lastMoveConfirmTs > 25_000L && rawDistM < movingNoise * 3) {
             isMoving = false
