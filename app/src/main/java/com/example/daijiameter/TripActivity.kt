@@ -1,20 +1,23 @@
 package com.example.daijiameter
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.example.daijiameter.tracking.TrackingManager
 import com.example.daijiameter.tracking.TrackingService
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
 import java.util.Locale
 
-class TripActivity : Activity() {
+class TripActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val updater = object : Runnable {
@@ -28,19 +31,23 @@ class TripActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_trip)
 
-        findViewById<Button>(R.id.btnWait).setOnClickListener {
+        findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener {
+            finish()
+        }
+
+        findViewById<MaterialButton>(R.id.btnWait).setOnClickListener {
             if (TrackingManager.isWaiting) TrackingManager.stopWait() else TrackingManager.startWait()
             refresh()
         }
 
-        findViewById<Button>(R.id.btnFinish).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnFinish).setOnClickListener {
             TrackingManager.finish()
             stopService(Intent(this, TrackingService::class.java))
             startActivity(Intent(this, BillActivity::class.java))
             finish()
         }
 
-        findViewById<Button>(R.id.btnCancel).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnCancel).setOnClickListener {
             TrackingManager.reset()
             stopService(Intent(this, TrackingService::class.java))
             finish()
@@ -51,13 +58,14 @@ class TripActivity : Activity() {
 
     private fun ensureStarted() {
         if (!hasLocationPermission()) {
-            requestPermissions(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ),
-                REQ_LOCATION
+            val perms = mutableListOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            requestPermissions(perms.toTypedArray(), REQ_LOCATION)
             return
         }
         startTracking()
@@ -65,12 +73,14 @@ class TripActivity : Activity() {
 
     private fun startTracking() {
         if (!TrackingManager.isRunning) TrackingManager.start()
-        startForegroundService(Intent(this, TrackingService::class.java))
+        ContextCompat.startForegroundService(this, Intent(this, TrackingService::class.java))
     }
 
     private fun hasLocationPermission(): Boolean {
-        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onRequestPermissionsResult(
@@ -79,11 +89,9 @@ class TripActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_LOCATION && grantResults.isNotEmpty() &&
-            grantResults[0] == PackageManager.PERMISSION_GRANTED
-        ) {
+        if (requestCode == REQ_LOCATION && hasLocationPermission()) {
             startTracking()
-        } else {
+        } else if (requestCode == REQ_LOCATION) {
             Toast.makeText(this, "需要定位权限才能记录里程", Toast.LENGTH_LONG).show()
             finish()
         }
@@ -103,11 +111,19 @@ class TripActivity : Activity() {
         findViewById<TextView>(R.id.tvGpsKm).text =
             String.format(Locale.US, "%.2f km", TrackingManager.gpsKm)
         findViewById<TextView>(R.id.tvDuration).text =
-            "时长 ${formatDuration(TrackingManager.elapsedMs())}"
+            formatDuration(TrackingManager.elapsedMs())
         findViewById<TextView>(R.id.tvWait).text =
-            "等候 ${formatDuration(TrackingManager.waitMillis)}"
-        findViewById<Button>(R.id.btnWait).text =
-            if (TrackingManager.isWaiting) "结束等候" else "开始等候"
+            formatDuration(TrackingManager.waitMillis)
+
+        val btnWait = findViewById<MaterialButton>(R.id.btnWait)
+        val tvStatus = findViewById<TextView>(R.id.tvStatus)
+        if (TrackingManager.isWaiting) {
+            btnWait.text = "结束等候"
+            tvStatus.text = "等候计时中"
+        } else {
+            btnWait.text = "开始等候"
+            tvStatus.text = "GPS 轨迹记录中"
+        }
     }
 
     private fun formatDuration(ms: Long): String {

@@ -1,14 +1,13 @@
 package com.example.daijiameter
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Button
-import android.widget.CheckBox
+import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
 import com.example.daijiameter.data.OrderRecord
 import com.example.daijiameter.data.OrderStore
 import com.example.daijiameter.data.Template
@@ -18,11 +17,14 @@ import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager
 import com.example.daijiameter.util.BillRenderer
 import com.example.daijiameter.util.GeoUtils
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 
-class BillActivity : Activity() {
+class BillActivity : AppCompatActivity() {
 
     private lateinit var template: Template
     private var gpsKm: Double = 0.0
@@ -31,6 +33,10 @@ class BillActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_bill)
+
+        findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener {
+            finish()
+        }
 
         template = TemplateStore.load(this)
         gpsKm = TrackingManager.gpsKm
@@ -44,15 +50,24 @@ class BillActivity : Activity() {
         )
         findViewById<EditText>(R.id.etExtraFee).setText("0")
         findViewById<EditText>(R.id.etDiscount).setText("0")
-        findViewById<CheckBox>(R.id.cbNight).isChecked = isNightNow()
+        findViewById<MaterialSwitch>(R.id.cbNight).isChecked = isNightNow()
 
-        findViewById<Button>(R.id.btnCompute).setOnClickListener {
+        findViewById<TextView>(R.id.tvGpsKmInfo).text =
+            String.format(
+                Locale.US,
+                "GPS 里程 %.2f km · 时长 %s · 等候 %.1f 分钟",
+                gpsKm,
+                formatDuration(durationMs),
+                TrackingManager.waitMillis / 60000.0
+            )
+
+        findViewById<MaterialButton>(R.id.btnCompute).setOnClickListener {
             computeAndShow()
         }
-        findViewById<Button>(R.id.btnShare).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnShare).setOnClickListener {
             shareBill()
         }
-        findViewById<Button>(R.id.btnSave).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnSave).setOnClickListener {
             saveOrder()
         }
 
@@ -82,7 +97,7 @@ class BillActivity : Activity() {
             .text.toString().toDoubleOrNull() ?: 0.0
         val discount = findViewById<EditText>(R.id.etDiscount)
             .text.toString().toDoubleOrNull() ?: 0.0
-        val night = findViewById<CheckBox>(R.id.cbNight).isChecked
+        val night = findViewById<CompoundButton>(R.id.cbNight).isChecked
 
         val bd = FareEngine.calculate(
             template = template,
@@ -104,6 +119,8 @@ class BillActivity : Activity() {
 
     private fun computeAndShow(): BillInput {
         val input = computeAll()
+        findViewById<TextView>(R.id.tvTotalBig).text =
+            String.format(Locale.US, "¥ %.2f", input.breakdown.total)
         findViewById<TextView>(R.id.tvBreakdown).text = formatBreakdown(input)
         return input
     }
@@ -112,13 +129,8 @@ class BillActivity : Activity() {
         val b = input.breakdown
         return String.format(
             Locale.US,
-            "GPS里程：%.2f km\n计费里程：%.2f km\n时长：%s\n等候：%.1f 分钟\n\n" +
-                "起步价：%.2f\n里程费：%.2f\n等候费：%.2f\n夜间加价：%.2f\n" +
-                "远途费：%.2f\n路桥/其他：%.2f\n优惠：-%.2f\n合计：%.2f 元",
-            gpsKm,
-            input.correctedKm,
-            formatDuration(durationMs),
-            input.waitMin,
+            "起步价：%.2f 元\n里程费：%.2f 元\n等候费：%.2f 元\n夜间加价：%.2f 元\n" +
+                "远途费：%.2f 元\n路桥/其他：%.2f 元\n优惠：-%.2f 元\n\n计费里程：%.2f km（GPS %.2f km）",
             b.start,
             b.kmFee,
             b.waitFee,
@@ -126,7 +138,8 @@ class BillActivity : Activity() {
             b.longTripFee,
             b.extraFee,
             b.discount,
-            b.total
+            input.correctedKm,
+            gpsKm
         )
     }
 
@@ -149,7 +162,7 @@ class BillActivity : Activity() {
         val track = GeoUtils.simplify(TrackingManager.trackSnapshot(), 0.01)
         val file = BillRenderer.render(
             context = this,
-            title = "代驾账单",
+            title = "代驾行程账单",
             lines = lines,
             total = input.breakdown.total,
             track = track

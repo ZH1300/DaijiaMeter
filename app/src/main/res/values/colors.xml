@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_orange">#FF6D00</color>
+    <color name="brand_orange_container">#FFDCC2</color>
+    <color name="brand_on_orange_container">#2D1600</color>
+    <color name="brand_orange_light">#FFB74D</color>
+    <color name="brand_orange_container_dark">#5D2B00</color>
+    <color name="brand_on_orange_container_dark">#FFDCC2</color>
+
+    <color name="brand_amber">#FF8F00</color>
+    <color name="brand_amber_light">#FFCA28</color>
+
+    <color name="surface_light">#FFF8F5</color>
+    <color name="surface_variant_light">#F3E7DF</color>
+    <color name="text_primary">#1F1B18</color>
+    <color name="text_secondary">#574F49</color>
+    <color name="outline_light">#8A7F78</color>
+    <color name="outline_variant_light">#D8C8BE</color>
+
+    <color name="surface_dark">#1A1614</color>
+    <color name="surface_variant_dark">#2B2420</color>
+    <color name="text_primary_dark">#F0E6DF</color>
+    <color name="text_secondary_dark">#C9BDB5</color>
+    <color name="outline_dark">#9C8F86</color>
+    <color name="outline_variant_dark">#4E443E</color>
+
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+    <color name="error_light">#BA1A1A</color>
+    <color name="error_dark">#FFB4AB</color>
+</resources>
