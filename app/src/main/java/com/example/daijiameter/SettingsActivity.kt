@@ -50,29 +50,49 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         findViewById<LinearLayout>(R.id.rowStartPrice).setOnClickListener {
-            editNumber("起步价（元）", "每次代驾的基础起步费用") { v ->
+            editNumber(
+                title = "起步价（元）",
+                helper = "每次代驾的基础起步费用",
+                current = template.startPrice
+            ) { v ->
                 template.startPrice = v
                 saveTemplate()
             }
         }
+
         findViewById<LinearLayout>(R.id.rowStartKm).setOnClickListener {
-            editNumber("起步含公里（km）", "起步价包含的行驶公里数") { v ->
+            editNumber(
+                title = "起步含公里（km）",
+                helper = "起步价包含的行驶公里数",
+                current = template.startKm
+            ) { v ->
                 template.startKm = v
                 saveTemplate()
             }
         }
+
         findViewById<LinearLayout>(R.id.rowKmPrice).setOnClickListener {
-            editNumber("超出后单价（元/公里）", "超出起步里程后的每公里单价") { v ->
+            editNumber(
+                title = "超出后单价（元/公里）",
+                helper = "超出起步里程后的每公里单价",
+                current = template.kmPrice
+            ) { v ->
                 template.kmPrice = v
                 saveTemplate()
             }
         }
+
         findViewById<LinearLayout>(R.id.rowWaitPrice).setOnClickListener {
-            editNumber("等候费（元/分钟）", "超出免费等候后的每分钟费用") { v ->
+            editNumber(
+                title = "等候费（元/分钟）",
+                helper = "超出免费等候后的每分钟费用",
+                current = template.waitPricePerMin
+            ) { v ->
                 template.waitPricePerMin = v
                 saveTemplate()
             }
         }
+
         findViewById<LinearLayout>(R.id.rowNightAndLongTrip).setOnClickListener {
             showNightAndLongTripDialog()
         }
