@@ -55,7 +55,13 @@ class TripActivity : AppCompatActivity() {
         template = TemplateStore.load(this)
 
         toolbar = findViewById(R.id.toolbar)
-        toolbar.setNavigationOnClickListener { finish() }
+        toolbar.setNavigationOnClickListener {
+            // 返回首页但不停止行程，保留后台计费与轨迹
+            if (TrackingManager.isRunning) {
+                Toast.makeText(this, "行程仍在计费中，可在首页点击「计费中」返回", Toast.LENGTH_SHORT).show()
+            }
+            finish()
+        }
         toolbar.setOnMenuItemClickListener { item: MenuItem ->
             if (item.itemId == R.id.action_pause) {
                 togglePause()
@@ -103,7 +109,6 @@ class TripActivity : AppCompatActivity() {
         mapView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                // 页面刚加载完时首帧 JS 可能尚未就绪，强制重推一次当前地图状态
                 lastMapPayload = null
                 updateMapIfNeeded()
             }
@@ -156,7 +161,6 @@ class TripActivity : AppCompatActivity() {
     private fun startTracking() {
         if (!TrackingManager.isRunning) {
             TrackingManager.start()
-            // 立即同步读取系统上次定位，让地图首帧尽快有位置/起点，不等服务启动
             TrackingManager.seedFromLastKnown(this)
             if (AppPrefs.isVoiceEnabled(this)) {
                 Toast.makeText(this, "开始计费", Toast.LENGTH_SHORT).show()

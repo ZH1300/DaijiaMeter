@@ -1,21 +1,58 @@
 package com.example.daijiameter
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.example.daijiameter.data.Template
 import com.example.daijiameter.data.TemplateStore
+import com.example.daijiameter.fare.FareEngine
+import com.example.daijiameter.tracking.TrackingManager
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
+import java.util.Calendar
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
+
+    private lateinit var btnStart: MaterialButton
+    private lateinit var cardLiveStatus: MaterialCardView
+    private lateinit var tvLiveTitle: TextView
+    private lateinit var tvLiveInfo: TextView
+    private var currentTemplate: Template = Template()
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            refreshRunningState()
+            if (TrackingManager.isRunning) {
+                handler.postDelayed(this, 500)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        findViewById<MaterialButton>(R.id.btnStart).setOnClickListener {
-            startActivity(Intent(this, TripActivity::class.java))
+        btnStart = findViewById(R.id.btnStart)
+        cardLiveStatus = findViewById(R.id.cardLiveStatus)
+        tvLiveTitle = findViewById(R.id.tvLiveTitle)
+        tvLiveInfo = findViewById(R.id.tvLiveInfo)
+
+        btnStart.setOnClickListener {
+            openTripOrResume()
         }
+        cardLiveStatus.setOnClickListener {
+            openTripOrResume()
+        }
+
         findViewById<MaterialButton>(R.id.btnHistory).setOnClickListener {
             openTab(HistoryActivity::class.java)
         }
@@ -41,6 +78,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openTripOrResume() {
+        val intent = Intent(this, TripActivity::class.java).apply {
+            if (TrackingManager.isRunning) {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+        }
+        startActivity(intent)
+    }
+
     private fun openTab(target: Class<*>) {
         val intent = Intent(this, target)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -51,12 +97,91 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val t = TemplateStore.load(this)
+        currentTemplate = TemplateStore.load(this)
+        val t = currentTemplate
         findViewById<TextView>(R.id.tvTemplateName).text =
-            "${t.name} · 起步 ${t.startPrice} 元 / ${t.startKm} km"
+            "${t.name} · 起步 ${formatNum(t.startPrice)} 元 / ${formatNum(t.startKm)} km"
         findViewById<TextView>(R.id.tvTemplateDetail).text =
-            "里程 ${t.kmPrice} 元/km · 免费等候 ${t.freeWaitMin} 分钟 · 等候 ${t.waitPricePerMin} 元/分\n" +
-                "夜间加价 ${if (t.nightEnabled) "${t.nightSurcharge} 元" else "未启用"} · " +
-                "远途 ${if (t.longTripEnabled) "超 ${t.longTripThresholdKm}km 每 10km +${t.longTripPricePer10Km} 元" else "未启用"}"
+            "里程 ${formatNum(t.kmPrice)} 元/km · 免费等候 ${formatNum(t.freeWaitMin)} 分钟 · 等候 ${formatNum(t.waitPricePerMin)} 元/分\n" +
+                "夜间加价 ${if (t.nightEnabled) "${formatNum(t.nightSurcharge)} 元" else "未启用"} · " +
+                "远途 ${if (t.longTripEnabled) "超 ${formatNum(t.longTripThresholdKm)}km 每 10km +${formatNum(t.longTripPricePer10Km)} 元" else "未启用"}"
+
+        refreshRunningState()
+        handler.removeCallbacks(ticker)
+        if (TrackingManager.isRunning) {
+            handler.post(ticker)
+        }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        super.onPause()
+    }
+
+    private fun refreshRunningState() {
+        val running = TrackingManager.isRunning
+        val paused = TrackingManager.isPaused
+        val primaryColor = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorPrimary,
+            0xFFD95E00.toInt()
+        )
+        val amberColor = getColor(R.color.brand_amber)
+
+        if (running) {
+            cardLiveStatus.visibility = View.VISIBLE
+            val km = TrackingManager.gpsKm
+            val waitMin = TrackingManager.waitMillis / 60000.0
+            val nightNow = isNightNow()
+            val estimate = FareEngine.calculate(
+                template = currentTemplate,
+                km = km,
+                waitMin = waitMin,
+                night = nightNow && currentTemplate.nightEnabled,
+                extraFee = 0.0,
+                discount = 0.0
+            )
+
+            tvLiveTitle.text = if (paused) "行程已暂停" else "行程计费中"
+            tvLiveInfo.text = String.format(
+                Locale.US,
+                "里程 %.2f km · 时长 %s · 预计 ¥%.2f",
+                km,
+                formatDuration(TrackingManager.elapsedMs()),
+                estimate.total
+            )
+
+            btnStart.text = if (paused) "已暂停 · 返回计费" else "计费中 · 返回计费"
+            btnStart.setIconResource(if (paused) R.drawable.ic_play else R.drawable.ic_car)
+            btnStart.backgroundTintList = ColorStateList.valueOf(
+                if (paused) amberColor else primaryColor
+            )
+        } else {
+            cardLiveStatus.visibility = View.GONE
+            btnStart.text = "开始计费"
+            btnStart.setIconResource(R.drawable.ic_play)
+            btnStart.backgroundTintList = ColorStateList.valueOf(primaryColor)
+        }
+    }
+
+    private fun isNightNow(): Boolean {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return hour >= 22 || hour < 6
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val totalSec = ms / 1000
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+    }
+
+    private fun formatNum(v: Double): String {
+        return if (v % 1.0 == 0.0) {
+            v.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", v)
+        }
     }
 }
