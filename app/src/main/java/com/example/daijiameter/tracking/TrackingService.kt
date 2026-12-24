@@ -15,6 +15,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import com.example.daijiameter.TripActivity
 
 class TrackingService : Service() {
 
