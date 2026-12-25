@@ -425,7 +425,7 @@ class BillActivity : AppCompatActivity() {
 
         val rawTrack = TrackingManager.trackSnapshot()
         val lastKnown = TrackingManager.lastPosition
-        var track = GeoUtils.simplify(rawTrack, 0.01)
+        var track = GeoUtils.simplify(rawTrack, 0.005)
         if (track.isEmpty() && lastKnown != null) {
             track = listOf(lastKnown)
         }
@@ -458,7 +458,7 @@ class BillActivity : AppCompatActivity() {
         val startPoint = rawTrack.firstOrNull() ?: lastKnown
         val endPoint = rawTrack.lastOrNull() ?: lastKnown
 
-        var simplifiedTrack = GeoUtils.simplify(rawTrack, 0.01)
+        var simplifiedTrack = GeoUtils.simplify(rawTrack, 0.005)
         if (simplifiedTrack.isEmpty() && lastKnown != null) {
             simplifiedTrack = listOf(lastKnown)
         }

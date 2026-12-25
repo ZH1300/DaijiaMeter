@@ -1,557 +1,234 @@
-package com.example.daijiameter
+package com.example.daijiameter.util
 
-import android.content.Intent
-import android.net.Uri
-import android.os.Bundle
-import android.view.Gravity
-import android.view.MenuItem
-import android.view.ViewGroup
-import android.widget.CompoundButton
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
-import com.example.daijiameter.data.OrderRecord
-import com.example.daijiameter.data.OrderStore
-import com.example.daijiameter.data.Template
-import com.example.daijiameter.data.TemplateStore
-import com.example.daijiameter.fare.FareBreakdown
-import com.example.daijiameter.fare.FareEngine
-import com.example.daijiameter.tracking.TrackingManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
-import com.example.daijiameter.util.BillRenderer
-import com.example.daijiameter.util.GeoUtils
-import com.example.daijiameter.util.ReverseGeocoder
-import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
-import java.util.Calendar
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
-import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.max
 
-class BillActivity : AppCompatActivity() {
+object BillRenderer {
 
-    private lateinit var template: Template
-    private lateinit var toolbar: MaterialToolbar
-    private var gpsKm: Double = 0.0
-    private var durationMs: Long = 0L
-    private var saved = false
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_bill)
-
-        toolbar = findViewById(R.id.toolbar)
-        toolbar.setNavigationOnClickListener { handleBack() }
-        toolbar.setOnMenuItemClickListener { item: MenuItem ->
-            if (item.itemId == R.id.action_share) {
-                shareBill()
-                true
-            } else {
-                false
-            }
-        }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                handleBack()
-            }
-        })
-
-        template = TrackingManager.templateSnapshot ?: TemplateStore.load(this)
-        gpsKm = TrackingManager.gpsKm
-        durationMs = TrackingManager.elapsedMs()
-        val waitMinInit = TrackingManager.waitMillis / 60000.0
-
-        findViewById<TextView>(R.id.tvBillKmSummary).text =
-            String.format(Locale.US, "%.2f 公里", gpsKm)
-        findViewById<TextView>(R.id.tvBillDuration).text =
-            formatDuration(durationMs)
-        findViewById<TextView>(R.id.tvBillWait).text =
-            formatDuration(TrackingManager.waitMillis)
-
-        findViewById<EditText>(R.id.etCorrectedKm).setText(
-            String.format(Locale.US, "%.2f", gpsKm)
-        )
-        findViewById<EditText>(R.id.etWaitMin).setText(
-            String.format(Locale.US, "%.1f", waitMinInit)
-        )
-        findViewById<EditText>(R.id.etExtraFee).setText("0")
-        findViewById<EditText>(R.id.etDiscount).setText("0")
-        findViewById<MaterialSwitch>(R.id.cbNight).isChecked = isNightNow() && template.nightEnabled
-
-        findViewById<MaterialButton>(R.id.btnCompute).setOnClickListener {
-            computeAndShow()
-        }
-        findViewById<MaterialButton>(R.id.btnShare).setOnClickListener {
-            shareBill()
-        }
-        findViewById<MaterialButton>(R.id.btnSave).setOnClickListener {
-            saveOrder()
-        }
-        findViewById<MaterialButton>(R.id.btnReset).setOnClickListener {
-            confirmReset()
-        }
-
-        computeAndShow()
-    }
-
-    private fun handleBack() {
-        if (saved) {
-            finish()
-            return
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("账单尚未保存")
-            .setMessage("离开后当前账单不会写入历史记录，确定离开吗？")
-            .setNegativeButton("继续编辑", null)
-            .setPositiveButton("离开") { _, _ -> finish() }
-            .show()
-    }
-
-    private fun confirmReset() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("重新计费")
-            .setMessage("当前账单不会被保存，确定重新开始计费吗？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("重新开始") { _, _ ->
-                TrackingManager.reset()
-                startActivity(Intent(this, TripActivity::class.java))
-                finish()
-            }
-            .show()
-    }
-
-    private fun isNightNow(): Boolean {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hour >= 22 || hour < 6
-    }
-
-    private data class BillInput(
-        val correctedKm: Double,
-        val waitMin: Double,
-        val night: Boolean,
-        val extraFee: Double,
-        val discount: Double,
-        val breakdown: FareBreakdown
-    )
-
-    private fun computeAll(): BillInput {
-        val corrected = findViewById<EditText>(R.id.etCorrectedKm)
-            .text.toString().toDoubleOrNull() ?: gpsKm
-        val wait = findViewById<EditText>(R.id.etWaitMin)
-            .text.toString().toDoubleOrNull() ?: (TrackingManager.waitMillis / 60000.0)
-        val extra = findViewById<EditText>(R.id.etExtraFee)
-            .text.toString().toDoubleOrNull() ?: 0.0
-        val discount = findViewById<EditText>(R.id.etDiscount)
-            .text.toString().toDoubleOrNull() ?: 0.0
-        val night = findViewById<CompoundButton>(R.id.cbNight).isChecked
-
-        val bd = FareEngine.calculate(
-            template = template,
-            km = corrected.coerceAtLeast(0.0),
-            waitMin = wait.coerceAtLeast(0.0),
-            night = night,
-            extraFee = extra.coerceAtLeast(0.0),
-            discount = discount.coerceAtLeast(0.0)
-        )
-        return BillInput(
-            correctedKm = corrected.coerceAtLeast(0.0),
-            waitMin = wait.coerceAtLeast(0.0),
-            night = night,
-            extraFee = extra.coerceAtLeast(0.0),
-            discount = discount.coerceAtLeast(0.0),
-            breakdown = bd
-        )
-    }
-
-    private fun computeAndShow(): BillInput {
-        val input = computeAll()
-        findViewById<TextView>(R.id.tvTotalBig).text =
-            String.format(Locale.US, "¥ %.2f", input.breakdown.total)
-        findViewById<TextView>(R.id.tvBillKmSummary).text =
-            String.format(Locale.US, "%.2f 公里", input.correctedKm)
-        findViewById<TextView>(R.id.tvBillWait).text =
-            formatDuration((input.waitMin * 60000.0).toLong())
-        findViewById<TextView>(R.id.tvBreakdownRaw).text = formatBreakdown(input)
-        renderBreakdownRows(input)
-        return input
-    }
-
-    private fun renderBreakdownRows(input: BillInput) {
-        val container = findViewById<LinearLayout>(R.id.breakdownContainer)
-        container.removeAllViews()
-
-        val b = input.breakdown
-        val overKm = (input.correctedKm - template.startKm).coerceAtLeast(0.0)
-        val extraWaitMin = (input.waitMin - template.freeWaitMin).coerceAtLeast(0.0)
-
-        addBreakdownRow(
-            container,
-            "起步价",
-            "含 ${formatNum(template.startKm)} 公里",
-            String.format(Locale.US, "¥ %.2f", b.start)
-        )
-        addBreakdownRow(
-            container,
-            "超出里程费",
-            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, template.kmPrice),
-            String.format(Locale.US, "¥ %.2f", b.kmFee)
-        )
-        addBreakdownRow(
-            container,
-            "等候费",
-            String.format(Locale.US, "超出 %.1f 分钟 × ¥%.2f", extraWaitMin, template.waitPricePerMin),
-            String.format(Locale.US, "¥ %.2f", b.waitFee)
-        )
-
-        if (b.nightFee > 0.0) {
-            addBreakdownRow(
-                container,
-                "夜间加价",
-                null,
-                String.format(Locale.US, "¥ %.2f", b.nightFee)
-            )
-        }
-        if (b.longTripFee > 0.0) {
-            addBreakdownRow(
-                container,
-                "远途返程费",
-                "超 ${formatNum(template.longTripThresholdKm)} 公里部分",
-                String.format(Locale.US, "¥ %.2f", b.longTripFee)
-            )
-        }
-        if (b.extraFee > 0.0) {
-            addBreakdownRow(
-                container,
-                "路桥/停车等额外费",
-                null,
-                String.format(Locale.US, "¥ %.2f", b.extraFee)
-            )
-        }
-        if (b.discount > 0.0) {
-            addBreakdownRow(
-                container,
-                "优惠/抹零",
-                null,
-                String.format(Locale.US, "-¥ %.2f", b.discount)
-            )
-        }
-    }
-
-    private fun addBreakdownRow(
-        container: LinearLayout,
+    fun render(
+        context: Context,
         title: String,
-        formula: String?,
-        right: String
-    ) {
-        val colorPrimaryText = MaterialColors.getColor(
-            this,
-            com.google.android.material.R.attr.colorOnSurface,
-            0xFF221A15.toInt()
-        )
-        val colorSecondaryText = MaterialColors.getColor(
-            this,
-            com.google.android.material.R.attr.colorOnSurfaceVariant,
-            0xFF5E534C.toInt()
-        )
+        lines: List<String>,
+        total: Double,
+        track: List<TrackPoint>
+    ): File {
+        val width = 1080
 
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(8)
-            }
+        val marginOuter = 48f
+        val marginInner = 88f
+        val maxTextWidth = width - marginInner * 2f
+
+        val lineHeight = 46f
+        val headerTop = 48f
+        val headerBottom = 240f
+        val detailTop = 276f
+        val detailHeaderHeight = 96f
+        val detailHeight = detailHeaderHeight + lines.size * lineHeight + 40f
+        val detailBottom = detailTop + detailHeight
+        val totalTop = detailBottom + 36f
+        val totalHeight = 176f
+        val trackTop = totalTop + totalHeight + 36f
+        val minTrackHeight = 380f
+        val neededHeight = trackTop + minTrackHeight + 48f
+        val height = max(1680f, neededHeight).toInt()
+        val trackBottom = height - 48f
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val bgColor = Color.parseColor("#FFF9F5")
+        val cardBgColor = Color.WHITE
+        val strokeColor = Color.parseColor("#E2D3C9")
+        val primaryText = Color.parseColor("#221A15")
+        val secondaryText = Color.parseColor("#5E534C")
+        val primary = Color.parseColor("#C25100")
+        val primaryContainer = Color.parseColor("#FFDCC4")
+        val onPrimaryContainer = Color.parseColor("#301400")
+        val startGreen = Color.parseColor("#1E8E3E")
+
+        canvas.drawColor(bgColor)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = cardBgColor
+            style = Paint.Style.FILL
+        }
+        val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = strokeColor
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
         }
 
-        val leftBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            ).apply {
-                marginEnd = dp(12)
-            }
+        // 顶部卡片
+        val headerRect = RectF(marginOuter, headerTop, width - marginOuter, headerBottom)
+        canvas.drawRoundRect(headerRect, 36f, 36f, cardBg)
+        canvas.drawRoundRect(headerRect, 36f, 36f, cardStroke)
+
+        paint.color = primary
+        paint.textSize = 52f
+        paint.isFakeBoldText = true
+        canvas.drawText(title, marginInner, 128f, paint)
+
+        paint.color = secondaryText
+        paint.textSize = 28f
+        paint.isFakeBoldText = false
+        canvas.drawText("代驾私单计价凭证 · 本地离线生成", marginInner, 186f, paint)
+
+        // 明细卡片
+        val detailRect = RectF(marginOuter, detailTop, width - marginOuter, detailBottom)
+        canvas.drawRoundRect(detailRect, 36f, 36f, cardBg)
+        canvas.drawRoundRect(detailRect, 36f, 36f, cardStroke)
+
+        paint.color = primaryText
+        paint.textSize = 32f
+        paint.isFakeBoldText = true
+        canvas.drawText("费用明细", marginInner, detailTop + 62f, paint)
+
+        paint.isFakeBoldText = false
+        paint.textSize = 29f
+        paint.color = secondaryText
+        var y = detailTop + 124f
+        for (line in lines) {
+            val fitted = fitLine(line, paint, maxTextWidth)
+            canvas.drawText(fitted, marginInner, y, paint)
+            y += lineHeight
         }
 
-        leftBox.addView(TextView(this).apply {
-            text = title
-            textSize = 14f
-            setTextColor(colorPrimaryText)
-        })
+        // 合计卡片
+        val totalRect = RectF(marginOuter, totalTop, width - marginOuter, totalTop + totalHeight)
+        val totalBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryContainer
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(totalRect, 36f, 36f, totalBg)
 
-        if (!formula.isNullOrBlank()) {
-            leftBox.addView(TextView(this).apply {
-                text = formula
-                textSize = 12f
-                setTextColor(colorSecondaryText)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = dp(2)
+        paint.color = onPrimaryContainer
+        paint.textSize = 28f
+        paint.isFakeBoldText = false
+        canvas.drawText("应收合计", marginInner, totalTop + 62f, paint)
+
+        paint.textSize = 72f
+        paint.isFakeBoldText = true
+        canvas.drawText(
+            String.format(Locale.US, "¥ %.2f", total),
+            marginInner,
+            totalTop + 146f,
+            paint
+        )
+
+        // 轨迹卡片
+        val trackRect = RectF(marginOuter, trackTop, width - marginOuter, trackBottom)
+        canvas.drawRoundRect(trackRect, 36f, 36f, cardBg)
+        canvas.drawRoundRect(trackRect, 36f, 36f, cardStroke)
+
+        paint.color = primaryText
+        paint.textSize = 32f
+        paint.isFakeBoldText = true
+        canvas.drawText("GPS 行驶轨迹", marginInner, trackTop + 62f, paint)
+
+        val mapLeft = marginInner
+        val mapRight = width - marginInner
+        val mapTop = trackTop + 104f
+        val mapBottom = trackBottom - 64f
+
+        if (track.isNotEmpty() && mapBottom > mapTop + 40f) {
+            val minLat = track.minOf { it.lat }
+            val maxLat = track.maxOf { it.lat }
+            val minLng = track.minOf { it.lng }
+            val maxLng = track.maxOf { it.lng }
+            val spanLat = (maxLat - minLat).coerceAtLeast(1e-6)
+            val spanLng = (maxLng - minLng).coerceAtLeast(1e-6)
+
+            fun px(lng: Double): Float =
+                mapLeft + ((lng - minLng) / spanLng * (mapRight - mapLeft)).toFloat()
+
+            fun py(lat: Double): Float =
+                mapBottom - ((lat - minLat) / spanLat * (mapBottom - mapTop)).toFloat()
+
+            if (track.size >= 2) {
+                val path = Path()
+                val first = track.first()
+                path.moveTo(px(first.lng), py(first.lat))
+                for (i in 1 until track.size) {
+                    val p = track[i]
+                    if (p.segmentStart) {
+                        path.moveTo(px(p.lng), py(p.lat))
+                    } else {
+                        path.lineTo(px(p.lng), py(p.lat))
+                    }
                 }
-            })
-        }
 
-        val tvRight = TextView(this).apply {
-            text = right
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(colorPrimaryText)
-            gravity = Gravity.END
-            maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                minWidth = dp(76)
-            }
-        }
-
-        row.addView(leftBox)
-        row.addView(tvRight)
-        container.addView(row)
-    }
-
-    private fun formatBreakdown(input: BillInput): String {
-        val b = input.breakdown
-        return String.format(
-            Locale.US,
-            "起步价：%.2f 元\n里程费：%.2f 元\n等候费：%.2f 元\n夜间加价：%.2f 元\n" +
-                "远途费：%.2f 元\n路桥/其他：%.2f 元\n优惠：-%.2f 元\n\n计费里程：%.2f km（GPS %.2f km）",
-            b.start,
-            b.kmFee,
-            b.waitFee,
-            b.nightFee,
-            b.longTripFee,
-            b.extraFee,
-            b.discount,
-            input.correctedKm,
-            gpsKm
-        )
-    }
-
-    private fun shareBill() {
-        val input = computeAndShow()
-        val rawTrack = TrackingManager.trackSnapshot()
-        val lastKnown = TrackingManager.lastPosition
-        val startPoint = rawTrack.firstOrNull() ?: lastKnown
-        val endPoint = rawTrack.lastOrNull() ?: lastKnown
-
-        var startName = if (startPoint != null) {
-            ReverseGeocoder.getCachedName(this, startPoint.lat, startPoint.lng)
-        } else ""
-        var endName = if (endPoint != null) {
-            ReverseGeocoder.getCachedName(this, endPoint.lat, endPoint.lng)
-        } else ""
-
-        val needStart = startPoint != null && startName.isBlank()
-        val needEnd = endPoint != null && endName.isBlank()
-
-        if (!needStart && !needEnd) {
-            performShare(input, startPoint, endPoint, startName, endName)
-            return
-        }
-
-        var remaining = (if (needStart) 1 else 0) + (if (needEnd) 1 else 0)
-
-        fun completeOne() {
-            remaining -= 1
-            if (remaining == 0 && !isFinishing && !isDestroyed) {
-                performShare(input, startPoint, endPoint, startName, endName)
-            }
-        }
-
-        if (needStart && startPoint != null) {
-            ReverseGeocoder.resolve(this, startPoint.lat, startPoint.lng) { name ->
-                if (name.isNotBlank()) startName = name
-                completeOne()
-            }
-        }
-        if (needEnd && endPoint != null) {
-            ReverseGeocoder.resolve(this, endPoint.lat, endPoint.lng) { name ->
-                if (name.isNotBlank()) endName = name
-                completeOne()
-            }
-        }
-    }
-
-    private fun performShare(
-        input: BillInput,
-        startPoint: TrackPoint?,
-        endPoint: TrackPoint?,
-        startName: String,
-        endName: String
-    ) {
-        if (isFinishing || isDestroyed) return
-
-        val lines = mutableListOf<String>()
-        if (startPoint != null) {
-            if (startName.isNotBlank()) {
-                lines.add("起点：$startName")
-                lines.add("起点坐标：${ReverseGeocoder.formatCoord(startPoint.lat, startPoint.lng)}")
-            } else {
-                lines.add("起点：${ReverseGeocoder.formatCoord(startPoint.lat, startPoint.lng)}")
-            }
-        }
-        if (endPoint != null) {
-            if (endName.isNotBlank()) {
-                lines.add("终点：$endName")
-                lines.add("终点坐标：${ReverseGeocoder.formatCoord(endPoint.lat, endPoint.lng)}")
-            } else {
-                lines.add("终点：${ReverseGeocoder.formatCoord(endPoint.lat, endPoint.lng)}")
-            }
-        }
-        lines.add(String.format(Locale.US, "GPS里程：%.2f km", gpsKm))
-        lines.add(String.format(Locale.US, "计费里程：%.2f km", input.correctedKm))
-        lines.add("时长：${formatDuration(durationMs)}")
-        lines.add(String.format(Locale.US, "等候：%.1f 分钟", input.waitMin))
-        lines.add(String.format(Locale.US, "起步价：%.2f", input.breakdown.start))
-        lines.add(String.format(Locale.US, "里程费：%.2f", input.breakdown.kmFee))
-        lines.add(String.format(Locale.US, "等候费：%.2f", input.breakdown.waitFee))
-        lines.add(String.format(Locale.US, "夜间加价：%.2f", input.breakdown.nightFee))
-        lines.add(String.format(Locale.US, "远途费：%.2f", input.breakdown.longTripFee))
-        lines.add(String.format(Locale.US, "路桥/其他：%.2f", input.breakdown.extraFee))
-        lines.add(String.format(Locale.US, "优惠：-%.2f", input.breakdown.discount))
-
-        val rawTrack = TrackingManager.trackSnapshot()
-        val lastKnown = TrackingManager.lastPosition
-        var track = GeoUtils.simplify(rawTrack, 0.005)
-        if (track.isEmpty() && lastKnown != null) {
-            track = listOf(lastKnown)
-        }
-
-        val file = BillRenderer.render(
-            context = this,
-            title = "代驾行程账单",
-            lines = lines,
-            total = input.breakdown.total,
-            track = track
-        )
-
-        val uri = Uri.parse("content://${packageName}.fileprovider/${file.name}")
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(Intent.createChooser(intent, "分享账单"))
-    }
-
-    private fun saveOrder() {
-        val input = computeAll()
-        val now = System.currentTimeMillis()
-        val endTime = TrackingManager.endTime.takeIf { it > 0 } ?: now
-        val startTime = TrackingManager.startTime.takeIf { it > 0 } ?: (endTime - durationMs)
-
-        val rawTrack = TrackingManager.trackSnapshot()
-        val lastKnown = TrackingManager.lastPosition
-        val startPoint = rawTrack.firstOrNull() ?: lastKnown
-        val endPoint = rawTrack.lastOrNull() ?: lastKnown
-
-        var simplifiedTrack = GeoUtils.simplify(rawTrack, 0.005)
-        if (simplifiedTrack.isEmpty() && lastKnown != null) {
-            simplifiedTrack = listOf(lastKnown)
-        }
-
-        val sLat = startPoint?.lat ?: 0.0
-        val sLng = startPoint?.lng ?: 0.0
-        val eLat = endPoint?.lat ?: 0.0
-        val eLng = endPoint?.lng ?: 0.0
-
-        val cachedStartName = if (startPoint != null) {
-            ReverseGeocoder.getCachedName(this, sLat, sLng)
-        } else ""
-        val cachedEndName = if (endPoint != null) {
-            ReverseGeocoder.getCachedName(this, eLat, eLng)
-        } else ""
-
-        val record = OrderRecord(
-            id = UUID.randomUUID().toString(),
-            createdAt = now,
-            startTime = startTime,
-            endTime = endTime,
-            gpsKm = gpsKm,
-            correctedKm = input.correctedKm,
-            waitMin = input.waitMin,
-            night = input.night,
-            extraFee = input.extraFee,
-            discount = input.discount,
-            total = input.breakdown.total,
-            breakdownText = formatBreakdown(input),
-            template = template,
-            track = simplifiedTrack,
-            startLat = sLat,
-            startLng = sLng,
-            endLat = eLat,
-            endLng = eLng,
-            rawTrackCount = rawTrack.size.coerceAtLeast(simplifiedTrack.size),
-            startName = cachedStartName,
-            endName = cachedEndName
-        )
-        OrderStore.append(this, record)
-
-        val appCtx = applicationContext
-        if (startPoint != null && cachedStartName.isBlank()) {
-            ReverseGeocoder.resolve(appCtx, sLat, sLng) { resolved ->
-                if (resolved.isNotBlank()) {
-                    OrderStore.updateLocationNames(
-                        appCtx,
-                        record.id,
-                        startName = resolved,
-                        endName = null
-                    )
+                val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = primary
+                    strokeWidth = 10f
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
                 }
+                canvas.drawPath(path, linePaint)
             }
-        }
-        if (endPoint != null && cachedEndName.isBlank()) {
-            ReverseGeocoder.resolve(appCtx, eLat, eLng) { resolved ->
-                if (resolved.isNotBlank()) {
-                    OrderStore.updateLocationNames(
-                        appCtx,
-                        record.id,
-                        startName = null,
-                        endName = resolved
-                    )
-                }
+
+            val sp = track.first()
+            val ep = track.last()
+            val sx = px(sp.lng)
+            val sy = py(sp.lat)
+            val ex = px(ep.lng)
+            val ey = py(ep.lat)
+            val same = abs(sx - ex) < 1f && abs(sy - ey) < 1f
+
+            val startPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = startGreen
+                style = Paint.Style.FILL
             }
-        }
+            val endPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = primary
+                style = Paint.Style.FILL
+            }
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = cardBgColor
+                style = Paint.Style.FILL
+            }
 
-        saved = true
-        Toast.makeText(this, "已保存到历史记录", Toast.LENGTH_SHORT).show()
-        TrackingManager.reset()
-        startActivity(Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        })
-        finish()
-    }
+            canvas.drawCircle(sx, sy, 16f, ringPaint)
+            canvas.drawCircle(sx, sy, 11f, startPaint)
 
-    private fun formatDuration(ms: Long): String {
-        val totalSec = ms / 1000
-        val h = totalSec / 3600
-        val m = (totalSec % 3600) / 60
-        val s = totalSec % 60
-        return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
-    }
-
-    private fun formatNum(v: Double): String {
-        return if (v % 1.0 == 0.0) {
-            v.toInt().toString()
+            canvas.drawCircle(ex, ey, if (same) 9f else 16f, ringPaint)
+            canvas.drawCircle(ex, ey, if (same) 5f else 11f, endPaint)
         } else {
-            String.format(Locale.US, "%.1f", v)
+            paint.color = secondaryText
+            paint.textSize = 28f
+            paint.isFakeBoldText = false
+            canvas.drawText("无有效轨迹", marginInner, mapTop + 60f, paint)
         }
+
+        val file = File(context.cacheDir, "bill_${System.currentTimeMillis()}.png")
+        try {
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        return file
     }
 
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+    private fun fitLine(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
+            end--
+        }
+        return text.substring(0, end) + "…"
     }
 }
