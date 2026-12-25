@@ -57,7 +57,9 @@ object DebugLog {
 
                 if (file.length() > MAX_SIZE_BYTES) {
                     val bytes = file.readBytes()
-                    val start = (bytes.size - KEEP_SIZE_BYTES).coerceAtLeast(0)
+                    val start = (bytes.size.toLong() - KEEP_SIZE_BYTES)
+                        .coerceAtLeast(0L)
+                        .toInt()
                     val tail = bytes.copyOfRange(start, bytes.size)
                     file.writeBytes(tail)
                 }
