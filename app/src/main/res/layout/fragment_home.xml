@@ -49,7 +49,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="自己接单 · 自己算账"
+                    android:text="一款专为代驾司机打造的本地计费工具"
                     android:textColor="?attr/colorOnPrimaryContainer"
                     android:textSize="13sp" />
             </LinearLayout>

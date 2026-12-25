@@ -8,10 +8,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.example.daijiameter.data.OrderRecord
 import com.example.daijiameter.data.OrderStore
+import com.example.daijiameter.util.DebugLog
 import com.example.daijiameter.util.ReverseGeocoder
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.color.MaterialColors
@@ -165,10 +167,16 @@ class HistoryFragment : Fragment() {
 
     private fun showOrderDetail(o: OrderRecord) {
         val ctx = context ?: return
-        val intent = Intent(ctx, OrderDetailActivity::class.java).apply {
-            putExtra(OrderDetailActivity.EXTRA_ORDER_ID, o.id)
+        DebugLog.i(ctx, "History", "open order detail id=${o.id}, total=${o.total}")
+        try {
+            val intent = Intent(ctx, OrderDetailActivity::class.java).apply {
+                putExtra(OrderDetailActivity.EXTRA_ORDER_ID, o.id)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            DebugLog.e(ctx, "History", "open order detail failed", e)
+            Toast.makeText(ctx, "无法打开订单详情", Toast.LENGTH_SHORT).show()
         }
-        startActivity(intent)
     }
 
     private fun confirmClear() {

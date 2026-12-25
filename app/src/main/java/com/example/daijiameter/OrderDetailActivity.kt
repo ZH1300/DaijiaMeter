@@ -13,6 +13,7 @@ import com.example.daijiameter.data.OrderRecord
 import com.example.daijiameter.data.OrderStore
 import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
+import com.example.daijiameter.util.DebugLog
 import com.example.daijiameter.util.ReverseGeocoder
 import com.example.daijiameter.util.TrackMapView
 import com.google.android.material.appbar.MaterialToolbar
@@ -29,8 +30,11 @@ class OrderDetailActivity : AppCompatActivity() {
         setContentView(R.layout.activity_order_detail)
 
         val orderId = intent.getStringExtra(EXTRA_ORDER_ID).orEmpty()
+        DebugLog.i(this, "OrderDetail", "open orderId=$orderId")
+
         val found = OrderStore.load(this).firstOrNull { it.id == orderId }
         if (found == null) {
+            DebugLog.e(this, "OrderDetail", "order not found: $orderId")
             Toast.makeText(this, "订单不存在", Toast.LENGTH_SHORT).show()
             finish()
             return

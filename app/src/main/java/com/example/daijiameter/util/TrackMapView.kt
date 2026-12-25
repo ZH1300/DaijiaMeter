@@ -17,7 +17,6 @@ import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import com.google.android.material.color.MaterialColors
 import java.lang.ref.WeakReference
 import kotlin.math.abs
-import kotlin.math.min
 
 class TrackMapView @JvmOverloads constructor(
     context: Context,
@@ -37,6 +36,7 @@ class TrackMapView @JvmOverloads constructor(
     private var centerLat: Double = 0.0
     private var centerLng: Double = 0.0
     private var hasFit = false
+    private val selfRef = WeakReference(this)
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float): Float = v * density
@@ -328,7 +328,6 @@ class TrackMapView @JvmOverloads constructor(
         val halfW = w.toDouble() / 2.0
         val halfH = h.toDouble() / 2.0
 
-        // 瓦片绘制
         val z = Math.floor((zoomLevel + 0.5).toDouble()).toInt().coerceIn(3, 19)
         val tileScale = Math.pow(2.0, (zoomLevel - z).toDouble()).toFloat()
         val tileSize = 256f * tileScale
@@ -364,7 +363,6 @@ class TrackMapView @JvmOverloads constructor(
         fun sy(lat: Double): Float =
             (latToWorldY(lat, world) - centerWorldY + halfH).toFloat()
 
-        // 轨迹
         if (points.size >= 2) {
             path.reset()
             val first = points.first()
@@ -380,7 +378,6 @@ class TrackMapView @JvmOverloads constructor(
             canvas.drawPath(path, linePaint)
         }
 
-        // 起终点
         val sp = points.first()
         val sxStart = sx(sp.lng)
         val syStart = sy(sp.lat)
@@ -399,10 +396,8 @@ class TrackMapView @JvmOverloads constructor(
             canvas.drawCircle(sxStart, syStart, dp(11f), linePaint)
         }
 
-        // 图例
         drawLegend(canvas)
 
-        // 版权说明
         textPaint.textSize = dp(9f)
         textPaint.textAlign = Paint.Align.LEFT
         canvas.drawText("© 高德地图", dp(8f), h - dp(8f), textPaint)
@@ -485,9 +480,8 @@ class TrackMapView @JvmOverloads constructor(
         }
 
         if (attached) {
-            val ref = WeakReference(this)
             MapTileLoader.request(z, x, y) {
-                val v = ref.get()
+                val v = selfRef.get()
                 if (v != null && v.attached) {
                     v.invalidate()
                 }

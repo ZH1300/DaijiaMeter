@@ -1,17 +1,23 @@
 package com.example.daijiameter
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.example.daijiameter.data.Template
 import com.example.daijiameter.data.TemplateStore
+import com.example.daijiameter.util.DebugLog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
@@ -28,6 +34,11 @@ class SettingsFragment : Fragment() {
     private var tvKmPrice: TextView? = null
     private var tvWaitPrice: TextView? = null
     private var tvNightAndLongTrip: TextView? = null
+    private var layoutLogEntry: View? = null
+    private var switchDebugLog: MaterialSwitch? = null
+
+    private var aboutIconClicks = 0
+    private var lastAboutClickTs = 0L
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -48,6 +59,8 @@ class SettingsFragment : Fragment() {
         tvKmPrice = view.findViewById(R.id.tvKmPrice)
         tvWaitPrice = view.findViewById(R.id.tvWaitPrice)
         tvNightAndLongTrip = view.findViewById(R.id.tvNightAndLongTrip)
+        layoutLogEntry = view.findViewById(R.id.layoutLogEntry)
+        switchDebugLog = view.findViewById(R.id.switchDebugLog)
 
         view.findViewById<LinearLayout>(R.id.rowStartPrice).setOnClickListener {
             editNumber(
@@ -112,6 +125,93 @@ class SettingsFragment : Fragment() {
         swVoice.setOnCheckedChangeListener { _, checked ->
             AppPrefs.setVoiceEnabled(ctx, checked)
         }
+
+        setupHiddenLogEntry(view, ctx)
+    }
+
+    private fun setupHiddenLogEntry(view: View, ctx: Context) {
+        val icon = view.findViewById<ImageView>(R.id.ivAboutIcon)
+        val logEntry = layoutLogEntry ?: return
+        val logSwitch = switchDebugLog ?: return
+
+        val unlocked = AppPrefs.isLogEntryUnlocked(ctx)
+        logEntry.visibility = if (unlocked) View.VISIBLE else View.GONE
+
+        logSwitch.isChecked = AppPrefs.isLogEnabled(ctx)
+        logSwitch.setOnCheckedChangeListener { _, checked ->
+            AppPrefs.setLogEnabled(ctx, checked)
+            if (checked) {
+                DebugLog.i(ctx, "Settings", "本地日志记录已开启")
+            } else {
+                DebugLog.i(ctx, "Settings", "本地日志记录已关闭")
+            }
+        }
+
+        view.findViewById<View>(R.id.btnViewLog).setOnClickListener {
+            showLogDialog(ctx)
+        }
+
+        view.findViewById<View>(R.id.btnClearLog).setOnClickListener {
+            DebugLog.clear(ctx)
+            Toast.makeText(ctx, "日志已清空", Toast.LENGTH_SHORT).show()
+        }
+
+        icon.setOnClickListener {
+            val now = System.currentTimeMillis()
+            if (now - lastAboutClickTs > 2000L) {
+                aboutIconClicks = 0
+            }
+            lastAboutClickTs = now
+            aboutIconClicks++
+
+            if (!AppPrefs.isLogEntryUnlocked(ctx) && aboutIconClicks >= 10) {
+                aboutIconClicks = 0
+                AppPrefs.setLogEntryUnlocked(ctx, true)
+                logEntry.visibility = View.VISIBLE
+                Toast.makeText(ctx, "已开启隐藏日志入口", Toast.LENGTH_SHORT).show()
+            } else if (AppPrefs.isLogEntryUnlocked(ctx)) {
+                aboutIconClicks = 0
+                Toast.makeText(ctx, "日志入口已开启", Toast.LENGTH_SHORT).show()
+            } else if (aboutIconClicks >= 5) {
+                val remain = 10 - aboutIconClicks
+                Toast.makeText(ctx, "再点击 $remain 次开启日志入口", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showLogDialog(ctx: Context) {
+        val content = DebugLog.read(ctx).ifBlank { "暂无日志。请先开启“启用本地日志记录”，复现操作后再查看。" }
+
+        val tv = TextView(ctx).apply {
+            text = content
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val scroll = ScrollView(ctx).apply {
+            addView(tv)
+        }
+
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle("运行日志")
+            .setView(scroll)
+            .setNegativeButton("关闭", null)
+            .setNeutralButton("复制", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("daijia_log", content))
+                Toast.makeText(ctx, "日志已复制到剪贴板", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        activeDialog = dialog
+        dialog.show()
     }
 
     override fun onResume() {
@@ -119,6 +219,10 @@ class SettingsFragment : Fragment() {
         val ctx = context ?: return
         template = TemplateStore.load(ctx)
         refreshValues()
+
+        val unlocked = AppPrefs.isLogEntryUnlocked(ctx)
+        layoutLogEntry?.visibility = if (unlocked) View.VISIBLE else View.GONE
+        switchDebugLog?.isChecked = AppPrefs.isLogEnabled(ctx)
     }
 
     override fun onDestroyView() {
@@ -129,6 +233,8 @@ class SettingsFragment : Fragment() {
         tvKmPrice = null
         tvWaitPrice = null
         tvNightAndLongTrip = null
+        layoutLogEntry = null
+        switchDebugLog = null
         super.onDestroyView()
     }
 
@@ -309,5 +415,9 @@ class SettingsFragment : Fragment() {
         } else {
             String.format(Locale.US, "%.1f", v)
         }
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
     }
 }
