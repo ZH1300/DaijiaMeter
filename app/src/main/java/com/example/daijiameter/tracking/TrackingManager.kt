@@ -65,7 +65,6 @@ object TrackingManager {
     private var pendingPoint: TrackPoint? = null
     private var lastProcessedTs: Long = 0L
 
-    // 静止/起步确认与防漂移状态
     private var isMoving: Boolean = false
     private val pendingRun = mutableListOf<TrackPoint>()
     private var lowSpeedCount: Int = 0
@@ -109,9 +108,6 @@ object TrackingManager {
         templateSnapshot = template
     }
 
-    /**
-     * 仅用于地图首次显示的占位种子，不进入轨迹、不参与计费。
-     */
     @Synchronized
     fun seedDisplay(lat: Double, lng: Double, accuracy: Float, ts: Long) {
         if (!isRunning) return
@@ -120,9 +116,6 @@ object TrackingManager {
         lastPosition = TrackPoint(lat, lng, ts, accuracy, segmentStart = false)
     }
 
-    /**
-     * 仅足够新鲜、精度好的 GPS 缓存点才作为起点锚点。
-     */
     @Synchronized
     fun seed(lat: Double, lng: Double, accuracy: Float, ts: Long) {
         if (!isRunning || anchorPoint != null) return
@@ -216,7 +209,6 @@ object TrackingManager {
         pauseStart = 0L
         isPaused = false
 
-        // 暂停期间车辆可能移动，恢复后重新建段，不把暂停位移计入里程
         anchorPoint = null
         prevAnchor = null
         pendingPoint = null
@@ -329,7 +321,6 @@ object TrackingManager {
     ) {
         if (!isRunning || isPaused) return
 
-        // 非 GPS 点只允许首次占位显示，不参与轨迹与计费
         if (!isGps) {
             if (anchorPoint == null && lastPosition == null && accuracy in 1f..80f) {
                 seedDisplay(lat, lng, accuracy, ts)
@@ -340,7 +331,7 @@ object TrackingManager {
         if (ts <= lastProcessedTs) return
         lastProcessedTs = ts
 
-        val maxAcc = if (anchorPoint == null) 45f else 35f
+        val maxAcc = if (anchorPoint == null) 40f else 30f
         if (accuracy <= 0f || accuracy > maxAcc) {
             filteredDriftCount++
             return
@@ -374,8 +365,26 @@ object TrackingManager {
             return
         }
 
+        if (dtSec > 20.0 && isMoving) {
+            val noise = (avgAcc * 1.05f).coerceIn(10f, 25f)
+            val breakPoint = curr.copy(segmentStart = true)
+            if (rawDistM > noise * 2) {
+                gpsKm += rawDistM / 1000.0
+            }
+            anchorPoint = breakPoint
+            lastPosition = breakPoint
+            prevAnchor = null
+            pendingPoint = null
+            pendingRun.clear()
+            isMoving = false
+            lowSpeedCount = 0
+            lastMoveConfirmTs = ts
+            track.add(breakPoint)
+            return
+        }
+
         if (!isMoving) {
-            val stationaryNoise = (avgAcc * 1.8f).coerceIn(22f, 50f)
+            val stationaryNoise = (avgAcc * 1.8f).coerceIn(20f, 45f)
             if (speedMps in 0f..0.8f && rawDistM < stationaryNoise * 1.2) {
                 filteredDriftCount++
                 return
@@ -411,21 +420,29 @@ object TrackingManager {
 
             if (validSteps && enoughDistance &&
                 runAvgSpeedKmh >= 4.0 && runAvgSpeedKmh <= 120.0 &&
-                straightness >= 0.8
+                straightness >= 0.85
             ) {
-                var addedM = distanceMeters(anchor, runFirst)
-                for (i in 1 until pendingRun.size) {
-                    addedM += distanceMeters(pendingRun[i - 1], pendingRun[i])
+                val path = mutableListOf<TrackPoint>()
+                path.add(anchor)
+                path.addAll(pendingRun)
+                val simplified = GeoUtils.simplify(path, 0.005)
+
+                var addedM = 0.0
+                for (i in 1 until simplified.size) {
+                    addedM += distanceMeters(simplified[i - 1], simplified[i])
                 }
                 gpsKm += addedM / 1000.0
+
                 prevAnchor = anchor
-                anchorPoint = runLast
-                lastPosition = runLast
+                val newAnchor = simplified.last()
+                anchorPoint = newAnchor
+                lastPosition = newAnchor
                 isMoving = true
                 lowSpeedCount = 0
-                lastMoveConfirmTs = runLast.ts
-                for (p in pendingRun) {
-                    track.add(p.copy(segmentStart = false))
+                lastMoveConfirmTs = newAnchor.ts
+
+                for (i in 1 until simplified.size) {
+                    track.add(simplified[i].copy(segmentStart = false))
                 }
                 pendingRun.clear()
                 pendingPoint = null
@@ -437,13 +454,14 @@ object TrackingManager {
             return
         }
 
-        val movingNoise = (avgAcc * 1.15f).coerceIn(12f, 28f)
+        val movingNoise = (avgAcc * 1.05f).coerceIn(10f, 25f)
 
         if (ts - lastMoveConfirmTs > 25_000L && rawDistM < movingNoise * 3) {
             isMoving = false
             pendingRun.clear()
             pendingPoint = null
             lowSpeedCount = 0
+            prevAnchor = null
             lastPosition = anchor
             filteredDriftCount++
             return
@@ -457,6 +475,7 @@ object TrackingManager {
                 pendingRun.clear()
                 pendingPoint = null
                 lowSpeedCount = 0
+                prevAnchor = null
                 lastPosition = anchor
             }
             return
@@ -470,6 +489,7 @@ object TrackingManager {
                 pendingRun.clear()
                 pendingPoint = null
                 lowSpeedCount = 0
+                prevAnchor = null
                 lastPosition = anchor
             }
             return
@@ -512,14 +532,30 @@ object TrackingManager {
             return
         }
 
-        gpsKm += (distPendingFromAnchor + stepM) / 1000.0
-        prevAnchor = anchor
-        anchorPoint = curr
-        lastPosition = curr
-        pendingPoint = null
-        lowSpeedCount = 0
-        lastMoveConfirmTs = ts
-        track.add(pending.copy(segmentStart = false))
-        track.add(curr.copy(segmentStart = false))
+        val directM = distanceMeters(anchor, curr)
+        val viaM = distPendingFromAnchor + stepM
+        val detourM = viaM - directM
+        val simplifyThreshold = maxOf(5.0, movingNoise * 0.3)
+
+        if (detourM < simplifyThreshold) {
+            gpsKm += directM / 1000.0
+            prevAnchor = anchor
+            anchorPoint = curr
+            lastPosition = curr
+            pendingPoint = null
+            lowSpeedCount = 0
+            lastMoveConfirmTs = ts
+            track.add(curr.copy(segmentStart = false))
+        } else {
+            gpsKm += viaM / 1000.0
+            prevAnchor = anchor
+            anchorPoint = curr
+            lastPosition = curr
+            pendingPoint = null
+            lowSpeedCount = 0
+            lastMoveConfirmTs = ts
+            track.add(pending.copy(segmentStart = false))
+            track.add(curr.copy(segmentStart = false))
+        }
     }
 }

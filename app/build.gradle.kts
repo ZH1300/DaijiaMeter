@@ -11,14 +11,15 @@ android {
         applicationId = "com.example.daijiameter"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.3"
+        versionCode = 17
+        versionName = "1.7.0"
     }
 
     signingConfigs {
-        if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
+        val keystorePath = System.getenv("KEYSTORE_PATH")
+        if (!keystorePath.isNullOrBlank()) {
             create("release") {
-                storeFile = file(System.getenv("KEYSTORE_PATH")!!)
+                storeFile = file(keystorePath)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
@@ -35,6 +36,10 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.findByName("release")
+        }
+        debug {
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 

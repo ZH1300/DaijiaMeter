@@ -29,8 +29,48 @@ jobs:
         run: |
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Decode keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/release.keystore
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          KEY_ALIAS="${KEY_ALIAS:-daijia}"
+          STORE_PASS="${KEYSTORE_PASSWORD:-daijia123456}"
+          KEY_PASS="${KEY_PASSWORD:-daijia123456}"
+
+          rm -f app/release.keystore app/release.keystore.b64
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "使用 Secrets 中的 keystore"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > app/release.keystore
+          else
+            echo "Secrets 未配置 KEYSTORE_BASE64，自动临时生成 keystore"
+            keytool -genkeypair -v \
+              -keystore app/release.keystore \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=DaijiaTool, OU=Personal, O=Personal, L=City, S=State, C=CN"
+          fi
+
+          base64 app/release.keystore | tr -d '\n' > app/release.keystore.b64
+
+          {
+            echo "## 本次构建签名信息"
+            echo ""
+            echo "- 签名来源：${{ secrets.KEYSTORE_BASE64 != '' && '仓库 Secrets' || '临时自动生成' }}"
+            echo "- KEY_ALIAS：\`$KEY_ALIAS\`"
+            echo "- KEYSTORE_PASSWORD：\`$STORE_PASS\`"
+            echo "- KEY_PASSWORD：\`$KEY_PASS\`"
+            echo ""
+            echo "> 若本次为临时自动生成，建议下载 Artifacts 中的 \`release-keystore-backup\`，把 \`release.keystore.b64\` 内容配置到仓库 Secret \`KEYSTORE_BASE64\`，以保证以后每次签名一致、可覆盖安装。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -41,12 +81,22 @@ jobs:
         run: gradle assembleRelease --no-daemon
         env:
           KEYSTORE_PATH: release.keystore
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'daijia123456' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'daijia' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'daijia123456' }}
+
+      - name: List release outputs
+        run: ls -lh app/build/outputs/apk/release/
 
       - uses: actions/upload-artifact@v4
         with:
           name: daijia-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-keystore-backup
+          path: |
+            app/release.keystore
+            app/release.keystore.b64

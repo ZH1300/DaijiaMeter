@@ -19,13 +19,19 @@ import java.util.concurrent.TimeUnit
 object ReverseGeocoder {
 
     private const val PREF_NAME = "daijia_geocode_cache"
-    private const val MAX_NAME_LENGTH = 38
+    private const val MAX_NAME_LENGTH = 48
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val detailKeywords = listOf(
+        "小区", "花园", "公寓", "大厦", "广场", "中心", "店", "超市", "酒店", "医院",
+        "学校", "银行", "餐厅", "楼", "院", "村", "号", "苑", "府", "城", "里", "湾",
+        "园", "座", "栋", "单元", "室", "馆", "站", "码头", "机场"
+    )
+
     private fun cacheKey(lat: Double, lng: Double): String =
-        String.format(Locale.US, "%.4f,%.4f", lat, lng)
+        String.format(Locale.US, "%.5f,%.5f", lat, lng)
 
     fun formatCoord(lat: Double, lng: Double): String =
         String.format(Locale.US, "%.5f, %.5f", lat, lng)
@@ -69,12 +75,23 @@ object ReverseGeocoder {
 
     private fun resolveSync(context: Context, lat: Double, lng: Double): String {
         val sys = resolveWithSystemGeocoder(context, lat, lng)
-        if (sys.isNotBlank()) return sys
-
+        if (sys.isNotBlank() && isDetailed(sys)) {
+            return sys
+        }
         val net = resolveWithNominatim(lat, lng)
-        if (net.isNotBlank()) return net
+        if (net.isNotBlank()) {
+            if (sys.isBlank() || !isDetailed(sys)) return net
+            return if (net.length > sys.length) net else sys
+        }
+        return sys
+    }
 
-        return ""
+    private fun isDetailed(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (detailKeywords.any { text.contains(it) }) return true
+        if (text.length >= 16) return true
+        val hasDigit = text.any { it.isDigit() }
+        return hasDigit && text.length >= 10
     }
 
     private fun resolveWithSystemGeocoder(
@@ -100,7 +117,7 @@ object ReverseGeocoder {
                         latch.countDown()
                     }
                 })
-                latch.await(1800, TimeUnit.MILLISECONDS)
+                latch.await(2500, TimeUnit.MILLISECONDS)
                 address = result
             } else {
                 val list = geocoder.getFromLocation(lat, lng, 1)
@@ -116,26 +133,48 @@ object ReverseGeocoder {
     private fun formatAddress(address: Address?): String {
         if (address == null) return ""
 
-        val rawLine = address.getAddressLine(0)?.trim().orEmpty()
-        if (rawLine.isNotBlank()) {
-            val cleaned = rawLine
-                .removePrefix("中国")
-                .removePrefix("China")
-                .trim(' ', ',', '，')
-            return truncate(cleaned)
+        val parts = mutableListOf<String>()
+
+        val feature = address.featureName?.trim().orEmpty()
+        if (feature.isNotBlank()) parts.add(feature)
+
+        val premises = address.premises?.trim().orEmpty()
+        if (premises.isNotBlank() && parts.none { it == premises || it.contains(premises) }) {
+            parts.add(premises)
         }
 
-        val parts = listOfNotNull(
-            address.adminArea,
-            address.locality ?: address.subAdminArea,
-            address.subLocality,
-            address.thoroughfare,
-            address.featureName
-        ).map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
+        val subThoroughfare = address.subThoroughfare?.trim().orEmpty()
+        val thoroughfare = address.thoroughfare?.trim().orEmpty()
+        if (thoroughfare.isNotBlank()) {
+            val street = if (subThoroughfare.isNotBlank() && !thoroughfare.contains(subThoroughfare)) {
+                "$thoroughfare$subThoroughfare"
+            } else {
+                thoroughfare
+            }
+            if (parts.none { it.contains(street) || street.contains(it) }) {
+                parts.add(street)
+            }
+        }
 
-        return truncate(parts.joinToString(" "))
+        val subLocality = address.subLocality?.trim().orEmpty()
+        if (subLocality.isNotBlank() && parts.none { it.contains(subLocality) || subLocality.contains(it) }) {
+            parts.add(subLocality)
+        }
+
+        val locality = address.locality?.trim().orEmpty()
+        if (locality.isNotBlank() && parts.none { it.contains(locality) || locality.contains(it) }) {
+            parts.add(locality)
+        }
+
+        if (parts.isNotEmpty()) {
+            return truncate(parts.joinToString(" · "))
+        }
+
+        val rawLine = address.getAddressLine(0)?.trim().orEmpty()
+            .removePrefix("中国")
+            .removePrefix("China")
+            .trim(' ', ',', '，')
+        return truncate(rawLine)
     }
 
     private fun resolveWithNominatim(lat: Double, lng: Double): String {
@@ -145,14 +184,14 @@ object ReverseGeocoder {
             val lngStr = String.format(Locale.US, "%.6f", lng)
             val url = URL(
                 "https://nominatim.openstreetmap.org/reverse" +
-                    "?format=jsonv2&zoom=18&addressdetails=1&accept-language=zh-CN" +
-                    "&lat=$latStr&lon=$lngStr"
+                    "?format=jsonv2&zoom=18&addressdetails=1&extratags=1&namedetails=1" +
+                    "&accept-language=zh-CN&lat=$latStr&lon=$lngStr"
             )
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 2200
-                readTimeout = 2200
-                setRequestProperty("User-Agent", "DaijiaMeter/1.3 (Android)")
+                connectTimeout = 3000
+                readTimeout = 3000
+                setRequestProperty("User-Agent", "DaijiaTool/1.7 (Android)")
                 setRequestProperty("Accept", "application/json")
             }
 
@@ -161,32 +200,77 @@ object ReverseGeocoder {
                 it.readText()
             }
             val obj = JSONObject(body)
-
             val addr = obj.optJSONObject("address")
-            if (addr != null) {
-                val city = addr.optString("city")
-                    .ifBlank { addr.optString("town") }
-                    .ifBlank { addr.optString("county") }
-                    .ifBlank { addr.optString("state") }
-                val district = addr.optString("city_district")
-                    .ifBlank { addr.optString("suburb") }
-                val road = addr.optString("road")
-                val neigh = addr.optString("neighbourhood")
-                val poi = addr.optString("amenity")
-                    .ifBlank { addr.optString("building") }
-                    .ifBlank { addr.optString("shop") }
+            val named = obj.optJSONObject("namedetails")
 
-                val parts = listOf(city, district, road, neigh, poi)
+            val poiName = named?.optString("name:zh").orEmpty()
+                .ifBlank { named?.optString("name").orEmpty() }
+                .ifBlank { addr?.optString("amenity").orEmpty() }
+                .ifBlank { addr?.optString("shop").orEmpty() }
+                .ifBlank { addr?.optString("building").orEmpty() }
+                .ifBlank { addr?.optString("office").orEmpty() }
+                .ifBlank { addr?.optString("tourism").orEmpty() }
+                .ifBlank { addr?.optString("leisure").orEmpty() }
+                .ifBlank { addr?.optString("historic").orEmpty() }
+                .ifBlank { addr?.optString("natural").orEmpty() }
+                .ifBlank { addr?.optString("place").orEmpty() }
+                .trim()
+
+            val display = obj.optString("display_name").trim()
+            if (display.isNotBlank()) {
+                val cleaned = display.split(",")
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
-                    .distinct()
+                    .filter { it != "中国" && it != "China" }
+                    .filter { !it.matches(Regex("^\\d{6}$")) }
+                    .take(4)
 
+                val list = mutableListOf<String>()
+                if (poiName.isNotBlank()) list.add(poiName)
+                for (p in cleaned) {
+                    if (list.none { it.contains(p) || p.contains(it) }) {
+                        list.add(p)
+                    }
+                }
+                if (list.isNotEmpty()) {
+                    return truncate(list.take(4).joinToString(" · "))
+                }
+                return truncate(display)
+            }
+
+            if (addr != null) {
+                val houseNumber = addr.optString("house_number").trim()
+                val road = addr.optString("road").trim()
+                    .ifBlank { addr.optString("pedestrian").trim() }
+                val neighbourhood = addr.optString("neighbourhood").trim()
+                    .ifBlank { addr.optString("suburb").trim() }
+                val district = addr.optString("city_district").trim()
+                val city = addr.optString("city").trim()
+                    .ifBlank { addr.optString("town").trim() }
+                    .ifBlank { addr.optString("county").trim() }
+                    .ifBlank { addr.optString("state").trim() }
+
+                val parts = mutableListOf<String>()
+                if (poiName.isNotBlank()) parts.add(poiName)
+                if (road.isNotBlank()) {
+                    val street = if (houseNumber.isNotBlank() && !road.contains(houseNumber)) {
+                        "$road$houseNumber"
+                    } else {
+                        road
+                    }
+                    if (parts.none { it.contains(street) || street.contains(it) }) parts.add(street)
+                }
+                for (p in listOf(neighbourhood, district, city)) {
+                    if (p.isNotBlank() && parts.none { it.contains(p) || p.contains(it) }) {
+                        parts.add(p)
+                    }
+                }
                 if (parts.isNotEmpty()) {
-                    return truncate(parts.joinToString(" · "))
+                    return truncate(parts.take(4).joinToString(" · "))
                 }
             }
 
-            truncate(obj.optString("display_name").trim())
+            ""
         } catch (e: Exception) {
             ""
         } finally {

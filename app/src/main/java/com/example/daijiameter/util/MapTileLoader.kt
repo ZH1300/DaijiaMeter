@@ -13,6 +13,7 @@ import java.util.concurrent.Executors
 object MapTileLoader {
 
     private const val FAIL_BACKOFF_MS = 30_000L
+    private const val CACHE_MAX_BYTES = 32 * 1024 * 1024
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newFixedThreadPool(2) { r ->
@@ -22,7 +23,7 @@ object MapTileLoader {
     private val failedAt = ConcurrentHashMap<String, Long>()
 
     private val cache: LruCache<String, Bitmap> =
-        object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
+        object : LruCache<String, Bitmap>(CACHE_MAX_BYTES) {
             override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
         }
 
@@ -73,14 +74,17 @@ object MapTileLoader {
                 connectTimeout = 2500
                 readTimeout = 2500
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "DaijiaTool/1.6")
+                setRequestProperty("User-Agent", "DaijiaTool/1.7")
                 setRequestProperty("Accept", "image/*")
             }
             if (conn.responseCode !in 200..299) {
                 null
             } else {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
                 conn.inputStream.use { stream ->
-                    BitmapFactory.decodeStream(stream)
+                    BitmapFactory.decodeStream(stream, null, opts)
                 }
             }
         } catch (e: Exception) {
