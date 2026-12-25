@@ -3,40 +3,40 @@ package com.example.daijiameter.util
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.os.Handler
-import android.os.Looper
 import android.util.AttributeSet
-import android.util.LruCache
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import com.google.android.material.color.MaterialColors
 import java.lang.ref.WeakReference
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.min
 
-class TrackPreviewView @JvmOverloads constructor(
+class TrackMapView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private data class PreviewPoint(
+    private data class GeoPoint(
         val lat: Double,
         val lng: Double,
         val segmentStart: Boolean
     )
 
-    private var points: List<PreviewPoint> = emptyList()
-    private var attached: Boolean = false
-    private val viewRef = WeakReference(this)
+    private var attached = false
+    private var points: List<GeoPoint> = emptyList()
+    private var zoomLevel: Float = 16f
+    private var centerLat: Double = 0.0
+    private var centerLng: Double = 0.0
+    private var hasFit = false
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float): Float = v * density
@@ -76,13 +76,135 @@ class TrackPreviewView @JvmOverloads constructor(
     private val tileRect = RectF()
     private val legendRect = RectF()
 
+    private val scaleListener = object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            zoomBy(detector.scaleFactor, detector.focusX, detector.focusY)
+            return true
+        }
+    }
+
+    private val scaleDetector = ScaleGestureDetector(context, scaleListener)
+
+    private val gestureListener = object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
+        override fun onScroll(
+            e1: MotionEvent?,
+            e2: MotionEvent,
+            distanceX: Float,
+            distanceY: Float
+        ): Boolean {
+            if (scaleDetector.isInProgress) return false
+            panBy(distanceX.toDouble(), distanceY.toDouble())
+            return true
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            zoomBy(2f, e.x, e.y)
+            return true
+        }
+    }
+
+    private val gestureDetector = GestureDetector(context, gestureListener)
+
     fun setTrack(track: List<TrackPoint>) {
         points = track.map { p ->
             val gcj = wgs84ToGcj02(p.lat, p.lng)
-            PreviewPoint(gcj[0], gcj[1], p.segmentStart)
+            GeoPoint(gcj[0], gcj[1], p.segmentStart)
         }
-        contentDescription = "行程轨迹预览，共 ${track.size} 个点"
+        hasFit = false
+        contentDescription = "行程轨迹地图，共 ${track.size} 个点，支持双指缩放和拖动"
         invalidate()
+    }
+
+    fun zoomIn() {
+        if (width <= 0 || height <= 0) return
+        zoomBy(1.5f, width / 2f, height / 2f)
+    }
+
+    fun zoomOut() {
+        if (width <= 0 || height <= 0) return
+        zoomBy(1f / 1.5f, width / 2f, height / 2f)
+    }
+
+    fun fitToTrack() {
+        hasFit = false
+        invalidate()
+    }
+
+    private fun zoomBy(factor: Float, focusX: Float, focusY: Float) {
+        if (width <= 0 || height <= 0) return
+        if (factor <= 0f) return
+
+        val oldZoom = zoomLevel
+        val delta = (Math.log(factor.toDouble()) / Math.log(2.0)).toFloat()
+        val newZoom = (oldZoom + delta).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        if (Math.abs(newZoom - oldZoom) < 0.0001f) return
+
+        val oldWorld = worldSize(oldZoom)
+        val focusWorldX = lngToWorldX(centerLng, oldWorld) + (focusX - width / 2f)
+        val focusWorldY = latToWorldY(centerLat, oldWorld) + (focusY - height / 2f)
+
+        val focusLng = worldXToLng(focusWorldX, oldWorld)
+        val focusLat = worldYToLat(focusWorldY, oldWorld)
+
+        val newWorld = worldSize(newZoom)
+        val newFocusWorldX = lngToWorldX(focusLng, newWorld)
+        val newFocusWorldY = latToWorldY(focusLat, newWorld)
+
+        val newCenterWorldX = newFocusWorldX - (focusX - width / 2f)
+        val newCenterWorldY = newFocusWorldY - (focusY - height / 2f)
+
+        centerLng = worldXToLng(newCenterWorldX, newWorld)
+        centerLat = worldYToLat(newCenterWorldY, newWorld).coerceIn(-85.0, 85.0)
+        zoomLevel = newZoom
+        invalidate()
+    }
+
+    private fun panBy(deltaCenterX: Double, deltaCenterY: Double) {
+        if (width <= 0 || height <= 0) return
+        val world = worldSize(zoomLevel)
+        val cx = lngToWorldX(centerLng, world) + deltaCenterX
+        val cy = latToWorldY(centerLat, world) + deltaCenterY
+        centerLng = worldXToLng(cx, world)
+        centerLat = worldYToLat(cy, world).coerceIn(-85.0, 85.0)
+        invalidate()
+    }
+
+    private fun fitBounds(w: Float, h: Float) {
+        if (points.isEmpty()) return
+
+        val minLat = points.minOf { it.lat }
+        val maxLat = points.maxOf { it.lat }
+        val minLng = points.minOf { it.lng }
+        val maxLng = points.maxOf { it.lng }
+
+        val midLat = (minLat + maxLat) / 2.0
+        val midLng = (minLng + maxLng) / 2.0
+
+        val pad = dp(18f)
+        val availW = (w - pad * 2f).coerceAtLeast(1f).toDouble()
+        val availH = (h - pad * 2f).coerceAtLeast(1f).toDouble()
+
+        val z: Float = if (minLat == maxLat && minLng == maxLng) {
+            17f
+        } else {
+            var candidate = MAX_ZOOM
+            while (candidate > MIN_ZOOM) {
+                val world = worldSize(candidate)
+                val x1 = lngToWorldX(minLng, world)
+                val x2 = lngToWorldX(maxLng, world)
+                val y1 = latToWorldY(maxLat, world)
+                val y2 = latToWorldY(minLat, world)
+                if (abs(x2 - x1) <= availW && abs(y2 - y1) <= availH) break
+                candidate -= 0.25f
+            }
+            candidate.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        }
+
+        zoomLevel = z
+        centerLat = midLat
+        centerLng = midLng
     }
 
     override fun onAttachedToWindow() {
@@ -98,7 +220,26 @@ class TrackPreviewView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        hasFit = false
         invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        parent?.requestDisallowInterceptTouchEvent(true)
+        scaleDetector.onTouchEvent(event)
+        gestureDetector.onTouchEvent(event)
+
+        if (event.actionMasked == MotionEvent.ACTION_UP ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+            performClick()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun resolveColors() {
@@ -176,81 +317,95 @@ class TrackPreviewView @JvmOverloads constructor(
             return
         }
 
-        val tileSize = 256f * density
-        val padLeft = dp(14f)
-        val padRight = dp(14f)
-        val padTop = dp(28f)
-        val padBottom = dp(14f)
-        val availW = (w - padLeft - padRight).coerceAtLeast(1f)
-        val availH = (h - padTop - padBottom).coerceAtLeast(1f)
+        if (!hasFit) {
+            fitBounds(w, h)
+            hasFit = true
+        }
 
-        val minLat = points.minOf { it.lat }
-        val maxLat = points.maxOf { it.lat }
-        val minLng = points.minOf { it.lng }
-        val maxLng = points.maxOf { it.lng }
+        val world = worldSize(zoomLevel)
+        val centerWorldX = lngToWorldX(centerLng, world)
+        val centerWorldY = latToWorldY(centerLat, world)
+        val halfW = w.toDouble() / 2.0
+        val halfH = h.toDouble() / 2.0
 
-        val z = chooseZoom(minLat, maxLat, minLng, maxLng, availW, availH, tileSize)
+        // 瓦片绘制
+        val z = Math.floor((zoomLevel + 0.5).toDouble()).toInt().coerceIn(3, 19)
+        val tileScale = Math.pow(2.0, (zoomLevel - z).toDouble()).toFloat()
+        val tileSize = 256f * tileScale
 
-        val midLat = (minLat + maxLat) / 2.0
-        val midLng = (minLng + maxLng) / 2.0
-        val centerX = lngToWorldX(midLng, z, tileSize)
-        val centerY = latToWorldY(midLat, z, tileSize)
-        val originX = centerX - w / 2f
-        val originY = centerY - h / 2f
+        val worldZ = 256.0 * Math.pow(2.0, z.toDouble())
+        val centerWorldXz = lngToWorldX(centerLng, worldZ)
+        val centerWorldYz = latToWorldY(centerLat, worldZ)
 
-        val startTx = Math.floor((originX / tileSize).toDouble()).toInt()
-        val endTx = Math.floor(((originX + w) / tileSize).toDouble()).toInt()
-        val startTy = Math.floor((originY / tileSize).toDouble()).toInt()
-        val endTy = Math.floor(((originY + h) / tileSize).toDouble()).toInt()
+        val leftWorld = centerWorldXz + (0.0 - halfW) / tileScale
+        val rightWorld = centerWorldXz + (w - halfW) / tileScale
+        val topWorld = centerWorldYz + (0.0 - halfH) / tileScale
+        val bottomWorld = centerWorldYz + (h - halfH) / tileScale
+
+        val startTx = Math.floor(leftWorld / 256.0).toInt() - 1
+        val endTx = Math.floor(rightWorld / 256.0).toInt() + 1
+        val startTy = Math.floor(topWorld / 256.0).toInt() - 1
+        val endTy = Math.floor(bottomWorld / 256.0).toInt() + 1
+
         val maxTile = (1 shl z) - 1
-
         for (tx in startTx..endTx) {
             for (ty in startTy..endTy) {
                 if (ty < 0 || ty > maxTile) continue
                 val wrappedTx = ((tx % (maxTile + 1)) + (maxTile + 1)) % (maxTile + 1)
-                val dx = tx * tileSize - originX
-                val dy = ty * tileSize - originY
+                val dx = ((tx * 256.0 - centerWorldXz) * tileScale + halfW).toFloat()
+                val dy = ((ty * 256.0 - centerWorldYz) * tileScale + halfH).toFloat()
                 drawTileIfNeeded(canvas, z, wrappedTx, ty, dx, dy, tileSize)
             }
         }
 
-        fun screenX(lng: Double): Float = lngToWorldX(lng, z, tileSize) - originX
-        fun screenY(lat: Double): Float = latToWorldY(lat, z, tileSize) - originY
+        fun sx(lng: Double): Float =
+            (lngToWorldX(lng, world) - centerWorldX + halfW).toFloat()
 
+        fun sy(lat: Double): Float =
+            (latToWorldY(lat, world) - centerWorldY + halfH).toFloat()
+
+        // 轨迹
         if (points.size >= 2) {
             path.reset()
             val first = points.first()
-            path.moveTo(screenX(first.lng), screenY(first.lat))
+            path.moveTo(sx(first.lng), sy(first.lat))
             for (i in 1 until points.size) {
                 val p = points[i]
                 if (p.segmentStart) {
-                    path.moveTo(screenX(p.lng), screenY(p.lat))
+                    path.moveTo(sx(p.lng), sy(p.lat))
                 } else {
-                    path.lineTo(screenX(p.lng), screenY(p.lat))
+                    path.lineTo(sx(p.lng), sy(p.lat))
                 }
             }
             canvas.drawPath(path, linePaint)
         }
 
+        // 起终点
         val sp = points.first()
-        val sx = screenX(sp.lng)
-        val sy = screenY(sp.lat)
+        val sxStart = sx(sp.lng)
+        val syStart = sy(sp.lat)
         val ep = points.last()
-        val ex = screenX(ep.lng)
-        val ey = screenY(ep.lat)
-        val same = Math.abs(sx - ex) < 1f && Math.abs(sy - ey) < 1f
+        val sxEnd = sx(ep.lng)
+        val syEnd = sy(ep.lat)
+        val same = abs(sxStart - sxEnd) < 1f && abs(syStart - syEnd) < 1f
 
-        canvas.drawCircle(sx, sy, dp(8f), markerRingPaint)
-        canvas.drawCircle(sx, sy, dp(5f), startFillPaint)
+        canvas.drawCircle(sxStart, syStart, dp(8f), markerRingPaint)
+        canvas.drawCircle(sxStart, syStart, dp(5f), startFillPaint)
 
-        canvas.drawCircle(ex, ey, if (same) dp(4.5f) else dp(8f), markerRingPaint)
-        canvas.drawCircle(ex, ey, if (same) dp(2.5f) else dp(5f), endFillPaint)
+        canvas.drawCircle(sxEnd, syEnd, if (same) dp(4.5f) else dp(8f), markerRingPaint)
+        canvas.drawCircle(sxEnd, syEnd, if (same) dp(2.5f) else dp(5f), endFillPaint)
 
         if (points.size == 1) {
-            canvas.drawCircle(sx, sy, dp(11f), linePaint)
+            canvas.drawCircle(sxStart, syStart, dp(11f), linePaint)
         }
 
+        // 图例
         drawLegend(canvas)
+
+        // 版权说明
+        textPaint.textSize = dp(9f)
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("© 高德地图", dp(8f), h - dp(8f), textPaint)
 
         canvas.restore()
         canvas.drawRoundRect(bgRect, radius, radius, borderPaint)
@@ -319,11 +474,10 @@ class TrackPreviewView @JvmOverloads constructor(
         dy: Float,
         tileSize: Float
     ) {
-        val key = "$z/$x/$y"
-        val cached = tileCache.get(key)
-        if (cached != null && !cached.isRecycled) {
+        val bmp = MapTileLoader.get(z, x, y)
+        if (bmp != null && !bmp.isRecycled) {
             tileRect.set(dx, dy, dx + tileSize, dy + tileSize)
-            canvas.drawBitmap(cached, null, tileRect, tilePaint)
+            canvas.drawBitmap(bmp, null, tileRect, tilePaint)
             if (tileOverlayPaint.color != Color.TRANSPARENT) {
                 canvas.drawRect(tileRect, tileOverlayPaint)
             }
@@ -331,105 +485,19 @@ class TrackPreviewView @JvmOverloads constructor(
         }
 
         if (attached) {
-            requestTile(key, z, x, y)
-        }
-    }
-
-    private fun requestTile(key: String, z: Int, x: Int, y: Int) {
-        val now = System.currentTimeMillis()
-        val failed = failedAt[key]
-        if (failed != null && now - failed < FAIL_BACKOFF_MS) return
-        if (!inFlight.add(key)) return
-
-        val ref = viewRef
-        tileExecutor.execute {
-            val bmp = downloadTile(z, x, y)
-            mainHandler.post {
-                inFlight.remove(key)
-                if (bmp != null) {
-                    tileCache.put(key, bmp)
-                    val v = ref.get()
-                    if (v != null && v.attached) {
-                        v.invalidate()
-                    }
-                } else {
-                    if (failedAt.size > 200) failedAt.clear()
-                    failedAt[key] = System.currentTimeMillis()
+            val ref = WeakReference(this)
+            MapTileLoader.request(z, x, y) {
+                val v = ref.get()
+                if (v != null && v.attached) {
+                    v.invalidate()
                 }
             }
         }
-    }
-
-    private fun chooseZoom(
-        minLat: Double,
-        maxLat: Double,
-        minLng: Double,
-        maxLng: Double,
-        availW: Float,
-        availH: Float,
-        tileSize: Float
-    ): Int {
-        if (minLat == maxLat && minLng == maxLng) return 16
-        for (z in 17 downTo 11) {
-            val x1 = lngToWorldX(minLng, z, tileSize)
-            val x2 = lngToWorldX(maxLng, z, tileSize)
-            val y1 = latToWorldY(maxLat, z, tileSize)
-            val y2 = latToWorldY(minLat, z, tileSize)
-            val spanX = Math.abs(x2 - x1)
-            val spanY = Math.abs(y2 - y1)
-            if (spanX <= availW * 0.82f && spanY <= availH * 0.82f) {
-                return z
-            }
-        }
-        return 11
     }
 
     companion object {
-        private const val FAIL_BACKOFF_MS = 30_000L
-
-        private val mainHandler = Handler(Looper.getMainLooper())
-        private val tileExecutor = Executors.newFixedThreadPool(2) { r ->
-            Thread(r, "MapTileLoader").apply { isDaemon = true }
-        }
-        private val inFlight = ConcurrentHashMap.newKeySet<String>()
-        private val failedAt = ConcurrentHashMap<String, Long>()
-
-        private val tileCache: LruCache<String, Bitmap> =
-            object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
-                override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-            }
-
-        private fun downloadTile(z: Int, x: Int, y: Int): Bitmap? {
-            val server = 1 + ((x + y) % 4)
-            val urlString =
-                "https://webrd0$server.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=$x&y=$y&z=$z"
-            var conn: HttpURLConnection? = null
-            return try {
-                conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "DaijiaMeter/1.5")
-                    setRequestProperty("Accept", "image/*")
-                }
-                if (conn.responseCode !in 200..299) {
-                    null
-                } else {
-                    conn.inputStream.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
-                }
-            } catch (e: Exception) {
-                null
-            } finally {
-                try {
-                    conn?.disconnect()
-                } catch (e: Exception) {
-                    // ignore
-                }
-            }
-        }
+        private const val MIN_ZOOM = 10f
+        private const val MAX_ZOOM = 18f
 
         private const val A = 6378245.0
         private const val EE = 0.00669342162296594323
@@ -469,16 +537,25 @@ class TrackPreviewView @JvmOverloads constructor(
             return doubleArrayOf(lat + dLat, lng + dLng)
         }
 
-        private fun lngToWorldX(lng: Double, z: Int, tileSize: Float): Float {
-            val world = tileSize * Math.pow(2.0, z.toDouble())
-            return (((lng + 180.0) / 360.0) * world).toFloat()
+        private fun worldSize(zoom: Float): Double =
+            256.0 * Math.pow(2.0, zoom.toDouble())
+
+        private fun lngToWorldX(lng: Double, world: Double): Double =
+            (lng + 180.0) / 360.0 * world
+
+        private fun latToWorldY(lat: Double, world: Double): Double {
+            val safeLat = lat.coerceIn(-85.0, 85.0)
+            val rad = Math.toRadians(safeLat)
+            val yNorm = (1.0 - Math.log(Math.tan(rad) + 1.0 / Math.cos(rad)) / Math.PI) / 2.0
+            return yNorm * world
         }
 
-        private fun latToWorldY(lat: Double, z: Int, tileSize: Float): Float {
-            val rad = lat * Math.PI / 180.0
-            val yNorm = (1.0 - Math.log(Math.tan(rad) + 1.0 / Math.cos(rad)) / Math.PI) / 2.0
-            val world = tileSize * Math.pow(2.0, z.toDouble())
-            return (yNorm * world).toFloat()
+        private fun worldXToLng(x: Double, world: Double): Double =
+            x / world * 360.0 - 180.0
+
+        private fun worldYToLat(y: Double, world: Double): Double {
+            val n = Math.PI - 2.0 * Math.PI * y / world
+            return Math.toDegrees(Math.atan(Math.sinh(n)))
         }
     }
 }

@@ -68,6 +68,9 @@ class HomeFragment : Fragment() {
         view.findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener {
             (activity as? MainActivity)?.selectTab(R.id.nav_settings)
         }
+        view.findViewById<View>(R.id.cardTemplate).setOnClickListener {
+            (activity as? MainActivity)?.selectTab(R.id.nav_settings)
+        }
     }
 
     override fun onResume() {

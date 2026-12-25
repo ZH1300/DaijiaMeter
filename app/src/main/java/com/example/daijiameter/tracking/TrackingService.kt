@@ -121,7 +121,7 @@ class TrackingService : Service() {
         )
 
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("代驾计价中")
+            .setContentTitle("代驾工具计费中")
             .setContentText("正在记录并校准 GPS 轨迹")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pendingIntent)
