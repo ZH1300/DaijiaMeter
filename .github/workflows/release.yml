@@ -3,6 +3,9 @@ name: Build Release APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -69,8 +72,18 @@ jobs:
             echo "- KEYSTORE_PASSWORD：\`$STORE_PASS\`"
             echo "- KEY_PASSWORD：\`$KEY_PASS\`"
             echo ""
-            echo "> 若本次为临时自动生成，建议下载 Artifacts 中的 \`release-keystore-backup\`，把 \`release.keystore.b64\` 内容配置到仓库 Secret \`KEYSTORE_BASE64\`，以保证以后每次签名一致、可覆盖安装。"
+            echo "> 若为临时自动生成，请下载 Artifacts 中的 \`release-keystore-backup\`，将 \`release.keystore.b64\` 整行内容配置到 Secret \`KEYSTORE_BASE64\`，保证后续每次签名一致、可覆盖安装。"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Read version from gradle
+        id: ver
+        run: |
+          set -e
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1 || echo "unknown")
+          VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n 1 || echo "0")
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION_NAME ($VERSION_CODE)"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -85,13 +98,47 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'daijia' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'daijia123456' }}
 
-      - name: List release outputs
-        run: ls -lh app/build/outputs/apk/release/
+      - name: Prepare release APK
+        run: |
+          set -e
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "未找到 release APK"
+            exit 1
+          fi
+          cp "$APK" DaijiaTool-release.apk
+          ls -lh DaijiaTool-release.apk
+
+      - name: Remove previous latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-release --yes --cleanup-tag || true
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          NOTES=$(cat <<EOF
+          代驾工具自动构建正式版
+
+          - 版本：v${{ steps.ver.outputs.version_name }}（versionCode ${{ steps.ver.outputs.version_code }}）
+          - 提交：${{ github.sha }}
+          - 运行编号：#${{ github.run_number }}
+
+          直接下载本页下方 **DaijiaTool-release.apk** 即可安装。
+          EOF
+          )
+          gh release create latest-release DaijiaTool-release.apk \
+            --title "代驾工具 最新正式版 v${{ steps.ver.outputs.version_name }}" \
+            --notes "$NOTES" \
+            --target "${{ github.sha }}"
 
       - uses: actions/upload-artifact@v4
         with:
           name: daijia-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: DaijiaTool-release.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
