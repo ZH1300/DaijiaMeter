@@ -63,13 +63,13 @@ class HomeFragment : Fragment() {
         cardLiveStatus?.setOnClickListener { openTripOrResume() }
 
         view.findViewById<MaterialButton>(R.id.btnHistory).setOnClickListener {
-            (activity as? MainActivity)?.selectTab(R.id.nav_history)
+            (activity as? MainActivity)?.openHistory()
         }
         view.findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener {
-            (activity as? MainActivity)?.selectTab(R.id.nav_settings)
+            (activity as? MainActivity)?.openSettings()
         }
         view.findViewById<View>(R.id.cardTemplate).setOnClickListener {
-            (activity as? MainActivity)?.selectTab(R.id.nav_settings)
+            (activity as? MainActivity)?.openSettings()
         }
     }
 

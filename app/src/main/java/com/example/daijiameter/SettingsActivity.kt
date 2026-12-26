@@ -5,7 +5,7 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * 兼容旧入口：统一重定向到 MainActivity 的设置 Tab，避免切换时重建底部导航。
+ * 兼容旧入口：统一重定向到 MainActivity 的设置页面。
  */
 class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

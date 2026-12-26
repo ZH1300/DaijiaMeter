@@ -1,0 +1,425 @@
+package com.example.daijiameter
+
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.example.daijiameter.data.OrderRecord
+import com.example.daijiameter.data.OrderStore
+import com.example.daijiameter.fare.FareEngine
+import com.example.daijiameter.tracking.TrackingManager.TrackPoint
+import com.example.daijiameter.util.DebugLog
+import com.example.daijiameter.util.LocationDisplay
+import com.example.daijiameter.util.ReverseGeocoder
+import com.example.daijiameter.util.TrackMapView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
+import java.util.Locale
+
+class OrderDetailActivity : AppCompatActivity() {
+
+    private lateinit var order: OrderRecord
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_order_detail)
+
+        val orderId = intent.getStringExtra(EXTRA_ORDER_ID).orEmpty()
+        DebugLog.i(this, "OrderDetail", "open orderId=$orderId")
+
+        val found = OrderStore.load(this).firstOrNull { it.id == orderId }
+        if (found == null) {
+            DebugLog.e(this, "OrderDetail", "order not found: $orderId")
+            Toast.makeText(this, "订单不存在", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        order = found
+
+        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        toolbar.setNavigationOnClickListener { finish() }
+
+        val mapView = findViewById<TrackMapView>(R.id.mapView)
+        findViewById<MaterialButton>(R.id.btnZoomIn).setOnClickListener { mapView.zoomIn() }
+        findViewById<MaterialButton>(R.id.btnZoomOut).setOnClickListener { mapView.zoomOut() }
+        findViewById<MaterialButton>(R.id.btnFit).setOnClickListener { mapView.fitToTrack() }
+
+        populate()
+    }
+
+    private fun populate() {
+        val dateStr = DateFormat.format("yyyy-MM-dd HH:mm", order.createdAt).toString()
+
+        findViewById<TextView>(R.id.tvTotal).text =
+            String.format(Locale.US, "¥ %.2f", order.total)
+        findViewById<TextView>(R.id.tvSubtitle).text =
+            "$dateStr · 计价模板：${order.template.name}"
+        findViewById<TextView>(R.id.tvModeBadge).text =
+            if (order.night) "夜间时段" else "白天时段"
+
+        findViewById<TextView>(R.id.tvGpsKm).text =
+            String.format(Locale.US, "%.2f 公里", order.gpsKm)
+        findViewById<TextView>(R.id.tvBillKm).text =
+            String.format(Locale.US, "%.2f 公里", order.correctedKm)
+
+        val durationMs = (order.endTime - order.startTime).coerceAtLeast(0L)
+        findViewById<TextView>(R.id.tvDuration).text = formatDuration(durationMs)
+        findViewById<TextView>(R.id.tvWait).text =
+            String.format(Locale.US, "%.1f 分钟", order.waitMin)
+        findViewById<TextView>(R.id.tvTrackCount).text =
+            "${order.effectiveRawTrackCount()} 个点"
+        findViewById<TextView>(R.id.tvMode).text =
+            if (order.night) "夜间时段" else "白天时段"
+
+        val sLat = order.effectiveStartLat()
+        val sLng = order.effectiveStartLng()
+        val eLat = order.effectiveEndLat()
+        val eLng = order.effectiveEndLng()
+
+        var startName = order.startName
+        if (startName.isBlank() && order.hasStart()) {
+            startName = ReverseGeocoder.getCachedName(this, sLat, sLng)
+        }
+
+        var endName = order.endName
+        if (endName.isBlank() && order.hasEnd()) {
+            endName = ReverseGeocoder.getCachedName(this, eLat, eLng)
+        }
+
+        val tvStartName = findViewById<TextView>(R.id.tvStartName)
+        val tvStartAddress = findViewById<TextView>(R.id.tvStartAddress)
+        val tvStartCoord = findViewById<TextView>(R.id.tvStartCoord)
+        val tvEndName = findViewById<TextView>(R.id.tvEndName)
+        val tvEndAddress = findViewById<TextView>(R.id.tvEndAddress)
+        val tvEndCoord = findViewById<TextView>(R.id.tvEndCoord)
+
+        bindLocation(
+            nameView = tvStartName,
+            addressView = tvStartAddress,
+            coordView = tvStartCoord,
+            rawName = startName,
+            hasLocation = order.hasStart(),
+            loadingText = "正在解析起点地点...",
+            missingText = "未记录起点",
+            lat = sLat,
+            lng = sLng
+        )
+        bindLocation(
+            nameView = tvEndName,
+            addressView = tvEndAddress,
+            coordView = tvEndCoord,
+            rawName = endName,
+            hasLocation = order.hasEnd(),
+            loadingText = "正在解析终点地点...",
+            missingText = "未记录终点",
+            lat = eLat,
+            lng = eLng
+        )
+
+        val previewPoints = buildMapPoints(order)
+        findViewById<TrackMapView>(R.id.mapView).setTrack(previewPoints)
+
+        findViewById<TextView>(R.id.tvTrackSummary).text = when {
+            order.track.isNotEmpty() -> String.format(
+                Locale.US,
+                "已保留轨迹：原始采样 %d 个点，展示 %d 个点",
+                order.effectiveRawTrackCount(),
+                order.track.size
+            )
+            previewPoints.isNotEmpty() -> "仅保留起终点坐标，无中间轨迹点"
+            else -> "本单未记录有效 GPS 轨迹"
+        }
+
+        val b = FareEngine.calculate(
+            template = order.template,
+            km = order.correctedKm,
+            waitMin = order.waitMin,
+            night = order.night,
+            extraFee = order.extraFee,
+            discount = order.discount
+        )
+
+        val container = findViewById<LinearLayout>(R.id.detailBreakdownContainer)
+        container.removeAllViews()
+
+        val overKm = (order.correctedKm - order.template.startKm).coerceAtLeast(0.0)
+        val extraWaitMin = (order.waitMin - order.template.freeWaitMin).coerceAtLeast(0.0)
+
+        addRow(
+            container,
+            "起步价",
+            "含 ${formatNum(order.template.startKm)} 公里",
+            String.format(Locale.US, "¥ %.2f", b.start)
+        )
+        addRow(
+            container,
+            "超出里程费",
+            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, order.template.kmPrice),
+            String.format(Locale.US, "¥ %.2f", b.kmFee)
+        )
+        addRow(
+            container,
+            "等候费",
+            String.format(
+                Locale.US,
+                "超出 %.1f 分钟 × ¥%.2f",
+                extraWaitMin,
+                order.template.waitPricePerMin
+            ),
+            String.format(Locale.US, "¥ %.2f", b.waitFee)
+        )
+        if (b.nightFee > 0.0) {
+            addRow(
+                container,
+                "夜间加价",
+                null,
+                String.format(Locale.US, "¥ %.2f", b.nightFee)
+            )
+        }
+        if (b.longTripFee > 0.0) {
+            addRow(
+                container,
+                "远途返程费",
+                "超 ${formatNum(order.template.longTripThresholdKm)} 公里部分",
+                String.format(Locale.US, "¥ %.2f", b.longTripFee)
+            )
+        }
+        if (b.extraFee > 0.0) {
+            addRow(
+                container,
+                "路桥/停车等额外费",
+                null,
+                String.format(Locale.US, "¥ %.2f", b.extraFee)
+            )
+        }
+        if (b.discount > 0.0) {
+            addRow(
+                container,
+                "优惠/抹零",
+                null,
+                String.format(Locale.US, "-¥ %.2f", b.discount)
+            )
+        }
+
+        val appCtx = applicationContext
+        if (order.hasStart() && startName.isBlank()) {
+            ReverseGeocoder.resolve(appCtx, sLat, sLng) { resolved ->
+                if (isFinishing || isDestroyed) return@resolve
+                val location = LocationDisplay.fromFullName(resolved)
+                if (location.primary.isBlank()) {
+                    tvStartName.text = "未知地点"
+                    tvStartAddress.text = ""
+                    tvStartAddress.visibility = View.GONE
+                } else {
+                    applyLocation(tvStartName, tvStartAddress, location)
+                    OrderStore.updateLocationNames(
+                        appCtx,
+                        order.id,
+                        startName = location.fullName,
+                        endName = null
+                    )
+                }
+            }
+        }
+
+        if (order.hasEnd() && endName.isBlank()) {
+            ReverseGeocoder.resolve(appCtx, eLat, eLng) { resolved ->
+                if (isFinishing || isDestroyed) return@resolve
+                val location = LocationDisplay.fromFullName(resolved)
+                if (location.primary.isBlank()) {
+                    tvEndName.text = "未知地点"
+                    tvEndAddress.text = ""
+                    tvEndAddress.visibility = View.GONE
+                } else {
+                    applyLocation(tvEndName, tvEndAddress, location)
+                    OrderStore.updateLocationNames(
+                        appCtx,
+                        order.id,
+                        startName = null,
+                        endName = location.fullName
+                    )
+                }
+            }
+        }
+    }
+
+    private fun bindLocation(
+        nameView: TextView,
+        addressView: TextView,
+        coordView: TextView,
+        rawName: String,
+        hasLocation: Boolean,
+        loadingText: String,
+        missingText: String,
+        lat: Double,
+        lng: Double
+    ) {
+        if (!hasLocation) {
+            nameView.text = missingText
+            addressView.text = ""
+            addressView.visibility = View.GONE
+            coordView.text = "无坐标数据"
+            return
+        }
+
+        coordView.text = ReverseGeocoder.formatCoord(lat, lng)
+        val location = LocationDisplay.fromFullName(rawName)
+        if (location.primary.isNotBlank()) {
+            applyLocation(nameView, addressView, location)
+        } else {
+            nameView.text = loadingText
+            addressView.text = ""
+            addressView.visibility = View.GONE
+        }
+    }
+
+    private fun applyLocation(
+        nameView: TextView,
+        addressView: TextView,
+        location: LocationDisplay
+    ) {
+        nameView.text = location.primary.ifBlank { "未知地点" }
+        addressView.text = location.secondary
+        addressView.visibility =
+            if (location.secondary.isNotBlank()) View.VISIBLE else View.GONE
+    }
+
+    private fun buildMapPoints(o: OrderRecord): List<TrackPoint> {
+        if (o.track.isNotEmpty()) return o.track
+
+        val list = mutableListOf<TrackPoint>()
+        if (o.hasStart()) {
+            list.add(
+                TrackPoint(
+                    lat = o.effectiveStartLat(),
+                    lng = o.effectiveStartLng(),
+                    ts = o.startTime,
+                    segmentStart = true
+                )
+            )
+        }
+        if (o.hasEnd()) {
+            val endPoint = TrackPoint(
+                lat = o.effectiveEndLat(),
+                lng = o.effectiveEndLng(),
+                ts = o.endTime,
+                segmentStart = list.isEmpty()
+            )
+            val last = list.lastOrNull()
+            if (last == null || last.lat != endPoint.lat || last.lng != endPoint.lng) {
+                list.add(endPoint)
+            }
+        }
+        return list
+    }
+
+    private fun addRow(
+        container: LinearLayout,
+        title: String,
+        formula: String?,
+        right: String
+    ) {
+        val colorPrimaryText = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOnSurface,
+            0xFF221A15.toInt()
+        )
+        val colorSecondaryText = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOnSurfaceVariant,
+            0xFF5E534C.toInt()
+        )
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+
+        val leftBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply {
+                marginEnd = dp(12)
+            }
+        }
+
+        leftBox.addView(TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(colorPrimaryText)
+        })
+
+        if (!formula.isNullOrBlank()) {
+            leftBox.addView(TextView(this).apply {
+                text = formula
+                textSize = 12f
+                setTextColor(colorSecondaryText)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(2)
+                }
+            })
+        }
+
+        val tvRight = TextView(this).apply {
+            text = right
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorPrimaryText)
+            gravity = Gravity.END
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                minWidth = dp(76)
+            }
+        }
+
+        row.addView(leftBox)
+        row.addView(tvRight)
+        container.addView(row)
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val totalSec = ms / 1000
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+    }
+
+    private fun formatNum(v: Double): String {
+        return if (v % 1.0 == 0.0) {
+            v.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", v)
+        }
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    companion object {
+        const val EXTRA_ORDER_ID = "extra_order_id"
+    }
+}

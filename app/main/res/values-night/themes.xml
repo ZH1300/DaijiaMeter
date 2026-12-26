@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.DaijiaMeter" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand_orange_light</item>
+        <item name="colorOnPrimary">@color/black</item>
+        <item name="colorPrimaryContainer">@color/brand_orange_container_dark</item>
+        <item name="colorOnPrimaryContainer">@color/brand_on_orange_container_dark</item>
+
+        <item name="colorSecondary">@color/brand_amber_light</item>
+        <item name="colorOnSecondary">@color/black</item>
+        <item name="colorSecondaryContainer">#4A2A10</item>
+        <item name="colorOnSecondaryContainer">@color/brand_on_orange_container_dark</item>
+
+        <item name="colorTertiary">@color/brand_amber_light</item>
+        <item name="colorOnTertiary">@color/black</item>
+        <item name="colorTertiaryContainer">#4A3400</item>
+        <item name="colorOnTertiaryContainer">#FFDF9E</item>
+
+        <item name="colorSurface">@color/surface_dark</item>
+        <item name="colorOnSurface">@color/text_primary_dark</item>
+        <item name="colorSurfaceVariant">@color/surface_variant_dark</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
+        <item name="colorOutline">@color/outline_dark</item>
+        <item name="colorOutlineVariant">@color/outline_variant_dark</item>
+        <item name="colorError">@color/error_dark</item>
+
+        <item name="android:windowBackground">@color/surface_dark</item>
+        <item name="android:statusBarColor">@color/surface_dark</item>
+        <item name="android:navigationBarColor">@color/surface_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowAnimationStyle">@style/Animation.Daijia.Simple</item>
+        <item name="materialCardViewStyle">@style/Widget.Daijia.Card</item>
+    </style>
+</resources>

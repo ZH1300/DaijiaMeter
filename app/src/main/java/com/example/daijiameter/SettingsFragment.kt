@@ -18,6 +18,7 @@ import androidx.fragment.app.Fragment
 import com.example.daijiameter.data.Template
 import com.example.daijiameter.data.TemplateStore
 import com.example.daijiameter.util.DebugLog
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
@@ -126,6 +127,10 @@ class SettingsFragment : Fragment() {
             AppPrefs.setVoiceEnabled(ctx, checked)
         }
 
+        view.findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener {
+            (activity as? MainActivity)?.openHome()
+        }
+
         setupHiddenLogEntry(view, ctx)
     }
 
@@ -134,7 +139,7 @@ class SettingsFragment : Fragment() {
         val logEntry = layoutLogEntry ?: return
         val logSwitch = switchDebugLog ?: return
 
-        val unlocked = AppPrefs.isLogEntryUnlocked(ctx)
+        val unlocked = AppPrefs.isLogEntryUnlocked()
         logEntry.visibility = if (unlocked) View.VISIBLE else View.GONE
 
         logSwitch.isChecked = AppPrefs.isLogEnabled(ctx)
@@ -157,24 +162,32 @@ class SettingsFragment : Fragment() {
         }
 
         icon.setOnClickListener {
+            if (AppPrefs.isLogEntryUnlocked()) return@setOnClickListener
+
             val now = System.currentTimeMillis()
-            if (now - lastAboutClickTs > 2000L) {
+            if (now - lastAboutClickTs > LOG_CLICK_TIMEOUT_MS) {
                 aboutIconClicks = 0
             }
             lastAboutClickTs = now
             aboutIconClicks++
 
-            if (!AppPrefs.isLogEntryUnlocked(ctx) && aboutIconClicks >= 10) {
-                aboutIconClicks = 0
-                AppPrefs.setLogEntryUnlocked(ctx, true)
-                logEntry.visibility = View.VISIBLE
-                Toast.makeText(ctx, "已开启隐藏日志入口", Toast.LENGTH_SHORT).show()
-            } else if (AppPrefs.isLogEntryUnlocked(ctx)) {
-                aboutIconClicks = 0
-                Toast.makeText(ctx, "日志入口已开启", Toast.LENGTH_SHORT).show()
-            } else if (aboutIconClicks >= 5) {
-                val remain = 10 - aboutIconClicks
-                Toast.makeText(ctx, "再点击 $remain 次开启日志入口", Toast.LENGTH_SHORT).show()
+            when {
+                aboutIconClicks >= LOG_UNLOCK_CLICKS -> {
+                    aboutIconClicks = 0
+                    lastAboutClickTs = 0L
+                    AppPrefs.setLogEntryUnlocked(ctx, true)
+                    logEntry.visibility = View.VISIBLE
+                    Toast.makeText(ctx, "已开启隐藏日志入口", Toast.LENGTH_SHORT).show()
+                }
+
+                // 只在剩余 5 次时提示一次，其余点击保持静默。
+                aboutIconClicks == LOG_UNLOCK_HINT_REMAINING -> {
+                    Toast.makeText(
+                        ctx,
+                        "再点击 $LOG_UNLOCK_HINT_REMAINING 次开启日志入口",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
@@ -220,7 +233,7 @@ class SettingsFragment : Fragment() {
         template = TemplateStore.load(ctx)
         refreshValues()
 
-        val unlocked = AppPrefs.isLogEntryUnlocked(ctx)
+        val unlocked = AppPrefs.isLogEntryUnlocked()
         layoutLogEntry?.visibility = if (unlocked) View.VISIBLE else View.GONE
         switchDebugLog?.isChecked = AppPrefs.isLogEnabled(ctx)
     }
@@ -419,5 +432,11 @@ class SettingsFragment : Fragment() {
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
+    }
+
+    companion object {
+        private const val LOG_UNLOCK_CLICKS = 10
+        private const val LOG_UNLOCK_HINT_REMAINING = 5
+        private const val LOG_CLICK_TIMEOUT_MS = 2000L
     }
 }

@@ -45,6 +45,9 @@ class HistoryFragment : Fragment() {
         tvSummaryTotal = view.findViewById(R.id.tvSummaryTotal)
         listContainer = view.findViewById(R.id.listContainer)
 
+        toolbar?.setNavigationOnClickListener {
+            (activity as? MainActivity)?.openHome()
+        }
         toolbar?.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_clear) {
                 confirmClear()

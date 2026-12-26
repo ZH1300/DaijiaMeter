@@ -12,6 +12,7 @@
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorSurface"
         app:menu="@menu/history_menu"
+        app:navigationIcon="@drawable/ic_back"
         app:title="历史记录"
         app:titleTextColor="?attr/colorOnSurface" />
 
