@@ -87,26 +87,14 @@
                                 android:maxLines="2"
                                 android:text="起点地点"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textSize="17sp"
+                                android:textSize="15sp"
                                 android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvStartAddress"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:ellipsize="end"
-                                android:lineSpacingExtra="2dp"
-                                android:maxLines="2"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp"
-                                android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/tvStartCoord"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="2dp"
                                 android:ellipsize="end"
                                 android:maxLines="1"
                                 android:textColor="?attr/colorOnSurfaceVariant"
@@ -153,26 +141,14 @@
                                 android:maxLines="2"
                                 android:text="终点地点"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textSize="17sp"
+                                android:textSize="15sp"
                                 android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvEndAddress"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:ellipsize="end"
-                                android:lineSpacingExtra="2dp"
-                                android:maxLines="2"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp"
-                                android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/tvEndCoord"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="2dp"
                                 android:ellipsize="end"
                                 android:maxLines="1"
                                 android:textColor="?attr/colorOnSurfaceVariant"
@@ -189,29 +165,6 @@
                             android:id="@+id/mapView"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent" />
-
-                        <!-- 操作提示移到地图内，作为轻量浮层，避免和下方轨迹说明挤在一起 -->
-                        <com.google.android.material.card.MaterialCardView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="top|start"
-                            android:layout_margin="10dp"
-                            app:cardBackgroundColor="?attr/colorSurface"
-                            app:cardCornerRadius="12dp"
-                            app:cardElevation="0dp"
-                            app:strokeColor="?attr/colorOutlineVariant"
-                            app:strokeWidth="1dp">
-
-                            <TextView
-                                android:id="@+id/tvMapHint"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:paddingHorizontal="10dp"
-                                android:paddingVertical="6dp"
-                                android:text="双指缩放 · 拖动查看 · 双击放大"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11sp" />
-                        </com.google.android.material.card.MaterialCardView>
 
                         <LinearLayout
                             android:layout_width="wrap_content"
@@ -261,11 +214,21 @@
                     </FrameLayout>
 
                     <TextView
+                        android:id="@+id/tvMapHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="end"
+                        android:text="双指缩放 · 单指拖动 · 双击放大"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="11sp" />
+
+                    <TextView
                         android:id="@+id/tvTrackSummary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:lineSpacingExtra="3dp"
+                        android:layout_marginTop="4dp"
+                        android:lineSpacingExtra="2dp"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
                 </LinearLayout>

@@ -15,7 +15,6 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
-import com.example.daijiameter.AppPrefs
 import com.example.daijiameter.TripActivity
 
 class TrackingService : Service() {
@@ -106,12 +105,6 @@ class TrackingService : Service() {
             TrackingManager.pause()
         }
         super.onDestroy()
-    }
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        // 计费服务仍在运行时划掉最近任务，进程可能不会立刻退出，需要主动锁定日志入口。
-        AppPrefs.setLogEntryUnlocked(applicationContext, false)
-        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

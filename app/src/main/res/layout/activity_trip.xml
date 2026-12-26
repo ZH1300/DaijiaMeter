@@ -70,7 +70,7 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
-                android:layout_height="210dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:clipToOutline="true"
                 app:cardBackgroundColor="?attr/colorSurfaceVariant"
@@ -79,7 +79,7 @@
                 <WebView
                     android:id="@+id/mapView"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="210dp"
                     android:background="@android:color/transparent" />
             </com.google.android.material.card.MaterialCardView>
 

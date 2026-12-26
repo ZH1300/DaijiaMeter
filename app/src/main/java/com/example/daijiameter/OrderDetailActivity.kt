@@ -4,7 +4,6 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,7 +14,6 @@ import com.example.daijiameter.data.OrderStore
 import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import com.example.daijiameter.util.DebugLog
-import com.example.daijiameter.util.LocationDisplay
 import com.example.daijiameter.util.ReverseGeocoder
 import com.example.daijiameter.util.TrackMapView
 import com.google.android.material.appbar.MaterialToolbar
@@ -94,34 +92,25 @@ class OrderDetailActivity : AppCompatActivity() {
         }
 
         val tvStartName = findViewById<TextView>(R.id.tvStartName)
-        val tvStartAddress = findViewById<TextView>(R.id.tvStartAddress)
         val tvStartCoord = findViewById<TextView>(R.id.tvStartCoord)
         val tvEndName = findViewById<TextView>(R.id.tvEndName)
-        val tvEndAddress = findViewById<TextView>(R.id.tvEndAddress)
         val tvEndCoord = findViewById<TextView>(R.id.tvEndCoord)
 
-        bindLocation(
-            nameView = tvStartName,
-            addressView = tvStartAddress,
-            coordView = tvStartCoord,
-            rawName = startName,
-            hasLocation = order.hasStart(),
-            loadingText = "正在解析起点地点...",
-            missingText = "未记录起点",
-            lat = sLat,
-            lng = sLng
-        )
-        bindLocation(
-            nameView = tvEndName,
-            addressView = tvEndAddress,
-            coordView = tvEndCoord,
-            rawName = endName,
-            hasLocation = order.hasEnd(),
-            loadingText = "正在解析终点地点...",
-            missingText = "未记录终点",
-            lat = eLat,
-            lng = eLng
-        )
+        if (order.hasStart()) {
+            tvStartName.text = if (startName.isNotBlank()) startName else "正在解析起点地点..."
+            tvStartCoord.text = ReverseGeocoder.formatCoord(sLat, sLng)
+        } else {
+            tvStartName.text = "未记录起点"
+            tvStartCoord.text = "无坐标数据"
+        }
+
+        if (order.hasEnd()) {
+            tvEndName.text = if (endName.isNotBlank()) endName else "正在解析终点地点..."
+            tvEndCoord.text = ReverseGeocoder.formatCoord(eLat, eLng)
+        } else {
+            tvEndName.text = "未记录终点"
+            tvEndCoord.text = "无坐标数据"
+        }
 
         val previewPoints = buildMapPoints(order)
         findViewById<TrackMapView>(R.id.mapView).setTrack(previewPoints)
@@ -212,17 +201,12 @@ class OrderDetailActivity : AppCompatActivity() {
         if (order.hasStart() && startName.isBlank()) {
             ReverseGeocoder.resolve(appCtx, sLat, sLng) { resolved ->
                 if (isFinishing || isDestroyed) return@resolve
-                val location = LocationDisplay.fromFullName(resolved)
-                if (location.primary.isBlank()) {
-                    tvStartName.text = "未知地点"
-                    tvStartAddress.text = ""
-                    tvStartAddress.visibility = View.GONE
-                } else {
-                    applyLocation(tvStartName, tvStartAddress, location)
+                tvStartName.text = resolved.ifBlank { "未知地点" }
+                if (resolved.isNotBlank()) {
                     OrderStore.updateLocationNames(
                         appCtx,
                         order.id,
-                        startName = location.fullName,
+                        startName = resolved,
                         endName = null
                     )
                 }
@@ -232,63 +216,17 @@ class OrderDetailActivity : AppCompatActivity() {
         if (order.hasEnd() && endName.isBlank()) {
             ReverseGeocoder.resolve(appCtx, eLat, eLng) { resolved ->
                 if (isFinishing || isDestroyed) return@resolve
-                val location = LocationDisplay.fromFullName(resolved)
-                if (location.primary.isBlank()) {
-                    tvEndName.text = "未知地点"
-                    tvEndAddress.text = ""
-                    tvEndAddress.visibility = View.GONE
-                } else {
-                    applyLocation(tvEndName, tvEndAddress, location)
+                tvEndName.text = resolved.ifBlank { "未知地点" }
+                if (resolved.isNotBlank()) {
                     OrderStore.updateLocationNames(
                         appCtx,
                         order.id,
                         startName = null,
-                        endName = location.fullName
+                        endName = resolved
                     )
                 }
             }
         }
-    }
-
-    private fun bindLocation(
-        nameView: TextView,
-        addressView: TextView,
-        coordView: TextView,
-        rawName: String,
-        hasLocation: Boolean,
-        loadingText: String,
-        missingText: String,
-        lat: Double,
-        lng: Double
-    ) {
-        if (!hasLocation) {
-            nameView.text = missingText
-            addressView.text = ""
-            addressView.visibility = View.GONE
-            coordView.text = "无坐标数据"
-            return
-        }
-
-        coordView.text = ReverseGeocoder.formatCoord(lat, lng)
-        val location = LocationDisplay.fromFullName(rawName)
-        if (location.primary.isNotBlank()) {
-            applyLocation(nameView, addressView, location)
-        } else {
-            nameView.text = loadingText
-            addressView.text = ""
-            addressView.visibility = View.GONE
-        }
-    }
-
-    private fun applyLocation(
-        nameView: TextView,
-        addressView: TextView,
-        location: LocationDisplay
-    ) {
-        nameView.text = location.primary.ifBlank { "未知地点" }
-        addressView.text = location.secondary
-        addressView.visibility =
-            if (location.secondary.isNotBlank()) View.VISIBLE else View.GONE
     }
 
     private fun buildMapPoints(o: OrderRecord): List<TrackPoint> {

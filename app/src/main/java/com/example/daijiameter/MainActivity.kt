@@ -5,39 +5,50 @@ import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
+import com.google.android.material.bottomnavigation.BottomNavigationView
 
 class MainActivity : AppCompatActivity() {
 
-    private var currentPage: MainPage = MainPage.HOME
+    private lateinit var bottomNav: BottomNavigationView
+    private var currentTabId: Int = R.id.nav_home
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val restoredFragment = if (savedInstanceState != null) {
-            supportFragmentManager.findFragmentById(R.id.fragmentContainer)
-        } else {
-            null
-        }
-        val initialPage = if (savedInstanceState == null) {
-            parsePage(intent)
-        } else {
-            pageFromName(savedInstanceState.getString(KEY_CURRENT_PAGE))
-                ?: pageFromFragment(restoredFragment)
-        }
-        currentPage = initialPage
+        bottomNav = findViewById(R.id.bottomNav)
+
+        val restoredTab = savedInstanceState?.getInt(KEY_CURRENT_TAB, R.id.nav_home)
+            ?: R.id.nav_home
+        val initialTab = if (savedInstanceState == null) parseTabExtra(intent) else restoredTab
+
+        currentTabId = initialTab
+        bottomNav.selectedItemId = initialTab
 
         if (savedInstanceState == null) {
+            val initialFragment = createFragmentForTab(initialTab) ?: HomeFragment()
             supportFragmentManager.beginTransaction()
                 .setReorderingAllowed(true)
-                .replace(R.id.fragmentContainer, createFragment(initialPage))
+                .replace(R.id.fragmentContainer, initialFragment)
                 .commitNow()
+        }
+
+        bottomNav.setOnItemSelectedListener { item ->
+            if (item.itemId == currentTabId) {
+                return@setOnItemSelectedListener true
+            }
+            val target = createFragmentForTab(item.itemId)
+            if (target == null) {
+                return@setOnItemSelectedListener false
+            }
+            switchFragment(target, item.itemId)
+            true
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentPage != MainPage.HOME) {
-                    openHome()
+                if (currentTabId != R.id.nav_home) {
+                    bottomNav.selectedItemId = R.id.nav_home
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -48,41 +59,43 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(KEY_CURRENT_PAGE, currentPage.name)
+        outState.putInt(KEY_CURRENT_TAB, currentTabId)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        showPage(parsePage(intent))
+        selectTab(parseTabExtra(intent))
     }
 
-    override fun onDestroy() {
-        // 正常退出时立即锁定日志入口；进程被回收时内存状态也会自动丢失。
-        if (isFinishing && !isChangingConfigurations) {
-            AppPrefs.setLogEntryUnlocked(applicationContext, false)
+    fun selectTab(itemId: Int) {
+        if (itemId == currentTabId) return
+        bottomNav.selectedItemId = itemId
+    }
+
+    private fun parseTabExtra(intent: Intent?): Int {
+        return when (intent?.getStringExtra("tab")) {
+            "history" -> R.id.nav_history
+            "settings" -> R.id.nav_settings
+            else -> R.id.nav_home
         }
-        super.onDestroy()
     }
 
-    fun openHome() {
-        showPage(MainPage.HOME)
+    private fun createFragmentForTab(itemId: Int): Fragment? {
+        return when (itemId) {
+            R.id.nav_home -> HomeFragment()
+            R.id.nav_history -> HistoryFragment()
+            R.id.nav_settings -> SettingsFragment()
+            else -> null
+        }
     }
 
-    fun openHistory() {
-        showPage(MainPage.HISTORY)
-    }
-
-    fun openSettings() {
-        showPage(MainPage.SETTINGS)
-    }
-
-    private fun showPage(page: MainPage) {
-        if (page == currentPage) return
-        currentPage = page
+    private fun switchFragment(fragment: Fragment, tabId: Int) {
+        currentTabId = tabId
         val transaction = supportFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
-            .replace(R.id.fragmentContainer, createFragment(page))
+            .replace(R.id.fragmentContainer, fragment)
+
         if (supportFragmentManager.isStateSaved) {
             transaction.commitAllowingStateLoss()
         } else {
@@ -90,46 +103,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun parsePage(intent: Intent?): MainPage {
-        return when (intent?.getStringExtra("tab")) {
-            "history" -> MainPage.HISTORY
-            "settings" -> MainPage.SETTINGS
-            else -> MainPage.HOME
-        }
-    }
-
-    private fun pageFromName(name: String?): MainPage? {
-        return when (name) {
-            MainPage.HOME.name -> MainPage.HOME
-            MainPage.HISTORY.name -> MainPage.HISTORY
-            MainPage.SETTINGS.name -> MainPage.SETTINGS
-            else -> null
-        }
-    }
-
-    private fun pageFromFragment(fragment: Fragment?): MainPage {
-        return when (fragment) {
-            is HistoryFragment -> MainPage.HISTORY
-            is SettingsFragment -> MainPage.SETTINGS
-            else -> MainPage.HOME
-        }
-    }
-
-    private fun createFragment(page: MainPage): Fragment {
-        return when (page) {
-            MainPage.HOME -> HomeFragment()
-            MainPage.HISTORY -> HistoryFragment()
-            MainPage.SETTINGS -> SettingsFragment()
-        }
-    }
-
-    private enum class MainPage {
-        HOME,
-        HISTORY,
-        SETTINGS
-    }
-
     companion object {
-        private const val KEY_CURRENT_PAGE = "current_page"
+        private const val KEY_CURRENT_TAB = "current_tab_id"
     }
 }
