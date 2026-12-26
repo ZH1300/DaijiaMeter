@@ -3,6 +3,7 @@ package com.example.daijiameter.data
 import org.json.JSONObject
 
 data class Template(
+    val id: String = "",
     var name: String = "市区白天",
     var startPrice: Double = 28.0,
     var startKm: Double = 5.0,
@@ -16,6 +17,7 @@ data class Template(
     var longTripPricePer10Km: Double = 13.0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
         put("name", name)
         put("startPrice", startPrice)
         put("startKm", startKm)
@@ -31,6 +33,7 @@ data class Template(
 
     companion object {
         fun fromJson(o: JSONObject): Template = Template(
+            id = o.optString("id", ""),
             name = o.optString("name", "市区白天"),
             startPrice = o.optDouble("startPrice", 28.0),
             startKm = o.optDouble("startKm", 5.0),

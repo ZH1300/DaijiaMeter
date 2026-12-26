@@ -4,6 +4,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,6 +25,13 @@ import java.util.Locale
 class OrderDetailActivity : AppCompatActivity() {
 
     private lateinit var order: OrderRecord
+
+    private lateinit var tvStartName: TextView
+    private lateinit var tvStartSub: TextView
+    private lateinit var tvStartCoord: TextView
+    private lateinit var tvEndName: TextView
+    private lateinit var tvEndSub: TextView
+    private lateinit var tvEndCoord: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +56,13 @@ class OrderDetailActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnZoomIn).setOnClickListener { mapView.zoomIn() }
         findViewById<MaterialButton>(R.id.btnZoomOut).setOnClickListener { mapView.zoomOut() }
         findViewById<MaterialButton>(R.id.btnFit).setOnClickListener { mapView.fitToTrack() }
+
+        tvStartName = findViewById(R.id.tvStartName)
+        tvStartSub = findViewById(R.id.tvStartSub)
+        tvStartCoord = findViewById(R.id.tvStartCoord)
+        tvEndName = findViewById(R.id.tvEndName)
+        tvEndSub = findViewById(R.id.tvEndSub)
+        tvEndCoord = findViewById(R.id.tvEndCoord)
 
         populate()
     }
@@ -81,34 +96,49 @@ class OrderDetailActivity : AppCompatActivity() {
         val eLat = order.effectiveEndLat()
         val eLng = order.effectiveEndLng()
 
-        var startName = order.startName
-        if (startName.isBlank() && order.hasStart()) {
-            startName = ReverseGeocoder.getCachedName(this, sLat, sLng)
-        }
+        val cachedStartName = if (order.hasStart()) {
+            ReverseGeocoder.getCachedName(this, sLat, sLng)
+        } else ""
+        var startName = order.startName.ifBlank { cachedStartName }
 
-        var endName = order.endName
-        if (endName.isBlank() && order.hasEnd()) {
-            endName = ReverseGeocoder.getCachedName(this, eLat, eLng)
-        }
-
-        val tvStartName = findViewById<TextView>(R.id.tvStartName)
-        val tvStartCoord = findViewById<TextView>(R.id.tvStartCoord)
-        val tvEndName = findViewById<TextView>(R.id.tvEndName)
-        val tvEndCoord = findViewById<TextView>(R.id.tvEndCoord)
+        val cachedEndName = if (order.hasEnd()) {
+            ReverseGeocoder.getCachedName(this, eLat, eLng)
+        } else ""
+        var endName = order.endName.ifBlank { cachedEndName }
 
         if (order.hasStart()) {
-            tvStartName.text = if (startName.isNotBlank()) startName else "正在解析起点地点..."
             tvStartCoord.text = ReverseGeocoder.formatCoord(sLat, sLng)
+            if (startName.isNotBlank()) {
+                showStartName(startName)
+                if (!ReverseGeocoder.isDetailedName(startName)) {
+                    resolveStartName(sLat, sLng, hadName = true)
+                }
+            } else {
+                tvStartName.text = "正在解析起点地点..."
+                tvStartSub.visibility = View.GONE
+                resolveStartName(sLat, sLng, hadName = false)
+            }
         } else {
             tvStartName.text = "未记录起点"
+            tvStartSub.visibility = View.GONE
             tvStartCoord.text = "无坐标数据"
         }
 
         if (order.hasEnd()) {
-            tvEndName.text = if (endName.isNotBlank()) endName else "正在解析终点地点..."
             tvEndCoord.text = ReverseGeocoder.formatCoord(eLat, eLng)
+            if (endName.isNotBlank()) {
+                showEndName(endName)
+                if (!ReverseGeocoder.isDetailedName(endName)) {
+                    resolveEndName(eLat, eLng, hadName = true)
+                }
+            } else {
+                tvEndName.text = "正在解析终点地点..."
+                tvEndSub.visibility = View.GONE
+                resolveEndName(eLat, eLng, hadName = false)
+            }
         } else {
             tvEndName.text = "未记录终点"
+            tvEndSub.visibility = View.GONE
             tvEndCoord.text = "无坐标数据"
         }
 
@@ -196,35 +226,62 @@ class OrderDetailActivity : AppCompatActivity() {
                 String.format(Locale.US, "-¥ %.2f", b.discount)
             )
         }
+    }
 
+    private fun showStartName(name: String) {
+        val (primary, secondary) = ReverseGeocoder.splitDisplayName(name)
+        tvStartName.text = primary.ifBlank { name }
+        if (secondary.isNotBlank()) {
+            tvStartSub.text = secondary
+            tvStartSub.visibility = View.VISIBLE
+        } else {
+            tvStartSub.visibility = View.GONE
+        }
+    }
+
+    private fun showEndName(name: String) {
+        val (primary, secondary) = ReverseGeocoder.splitDisplayName(name)
+        tvEndName.text = primary.ifBlank { name }
+        if (secondary.isNotBlank()) {
+            tvEndSub.text = secondary
+            tvEndSub.visibility = View.VISIBLE
+        } else {
+            tvEndSub.visibility = View.GONE
+        }
+    }
+
+    private fun resolveStartName(lat: Double, lng: Double, hadName: Boolean) {
         val appCtx = applicationContext
-        if (order.hasStart() && startName.isBlank()) {
-            ReverseGeocoder.resolve(appCtx, sLat, sLng) { resolved ->
-                if (isFinishing || isDestroyed) return@resolve
-                tvStartName.text = resolved.ifBlank { "未知地点" }
-                if (resolved.isNotBlank()) {
-                    OrderStore.updateLocationNames(
-                        appCtx,
-                        order.id,
-                        startName = resolved,
-                        endName = null
-                    )
-                }
+        ReverseGeocoder.resolve(appCtx, lat, lng) { resolved ->
+            if (isFinishing || isDestroyed) return@resolve
+            if (resolved.isNotBlank()) {
+                showStartName(resolved)
+                OrderStore.updateLocationNames(
+                    appCtx,
+                    order.id,
+                    startName = resolved,
+                    endName = null
+                )
+            } else if (!hadName) {
+                showStartName("未知地点")
             }
         }
+    }
 
-        if (order.hasEnd() && endName.isBlank()) {
-            ReverseGeocoder.resolve(appCtx, eLat, eLng) { resolved ->
-                if (isFinishing || isDestroyed) return@resolve
-                tvEndName.text = resolved.ifBlank { "未知地点" }
-                if (resolved.isNotBlank()) {
-                    OrderStore.updateLocationNames(
-                        appCtx,
-                        order.id,
-                        startName = null,
-                        endName = resolved
-                    )
-                }
+    private fun resolveEndName(lat: Double, lng: Double, hadName: Boolean) {
+        val appCtx = applicationContext
+        ReverseGeocoder.resolve(appCtx, lat, lng) { resolved ->
+            if (isFinishing || isDestroyed) return@resolve
+            if (resolved.isNotBlank()) {
+                showEndName(resolved)
+                OrderStore.updateLocationNames(
+                    appCtx,
+                    order.id,
+                    startName = null,
+                    endName = resolved
+                )
+            } else if (!hadName) {
+                showEndName("未知地点")
             }
         }
     }

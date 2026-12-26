@@ -27,11 +27,16 @@ object ReverseGeocoder {
     private val detailKeywords = listOf(
         "小区", "花园", "公寓", "大厦", "广场", "中心", "店", "超市", "酒店", "医院",
         "学校", "银行", "餐厅", "楼", "院", "村", "号", "苑", "府", "城", "里", "湾",
-        "园", "座", "栋", "单元", "室", "馆", "站", "码头", "机场"
+        "园", "座", "栋", "单元", "室", "馆", "站", "码头", "机场", "小吃", "饭店",
+        "便利店", "药店", "公司"
+    )
+
+    private val adminRoadMarkers = listOf(
+        "省", "市", "区", "县", "镇", "乡", "街道", "路", "街", "巷", "道", "村", "社区"
     )
 
     private fun cacheKey(lat: Double, lng: Double): String =
-        String.format(Locale.US, "%.5f,%.5f", lat, lng)
+        String.format(Locale.US, "v2_%.5f,%.5f", lat, lng)
 
     fun formatCoord(lat: Double, lng: Double): String =
         String.format(Locale.US, "%.5f, %.5f", lat, lng)
@@ -73,25 +78,56 @@ object ReverseGeocoder {
         }
     }
 
+    fun isDetailedName(name: String): Boolean {
+        if (name.isBlank()) return false
+        if (detailKeywords.any { name.contains(it) }) return true
+        if (name.length >= 16) return true
+        val hasDigit = name.any { it.isDigit() }
+        return hasDigit && name.length >= 10
+    }
+
+    /**
+     * 拆分地点名：返回 (大字主名称, 小字次级信息)。
+     * 优先把小区/店铺/POI 作为主名称；若识别不到，则第一段街道作为主名称。
+     */
+    fun splitDisplayName(name: String): Pair<String, String> {
+        val cleaned = name.trim()
+        if (cleaned.isBlank()) return "" to ""
+
+        val parts = cleaned.split("·", "，", ",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (parts.isEmpty()) return "" to ""
+        if (parts.size == 1) return parts[0] to ""
+
+        val detailIdx = parts.indexOfFirst { p ->
+            detailKeywords.any { p.contains(it) } ||
+                (!adminRoadMarkers.any { p.contains(it) } && p.length in 2..16)
+        }
+
+        val primary: String
+        val secondary: List<String>
+        if (detailIdx >= 0) {
+            primary = parts[detailIdx]
+            secondary = parts.filterIndexed { i, _ -> i != detailIdx }
+        } else {
+            primary = parts[0]
+            secondary = parts.drop(1)
+        }
+        return primary to secondary.joinToString(" · ")
+    }
+
     private fun resolveSync(context: Context, lat: Double, lng: Double): String {
         val sys = resolveWithSystemGeocoder(context, lat, lng)
-        if (sys.isNotBlank() && isDetailed(sys)) {
+        if (sys.isNotBlank() && isDetailedName(sys)) {
             return sys
         }
         val net = resolveWithNominatim(lat, lng)
         if (net.isNotBlank()) {
-            if (sys.isBlank() || !isDetailed(sys)) return net
+            if (sys.isBlank() || !isDetailedName(sys)) return net
             return if (net.length > sys.length) net else sys
         }
         return sys
-    }
-
-    private fun isDetailed(text: String): Boolean {
-        if (text.isBlank()) return false
-        if (detailKeywords.any { text.contains(it) }) return true
-        if (text.length >= 16) return true
-        val hasDigit = text.any { it.isDigit() }
-        return hasDigit && text.length >= 10
     }
 
     private fun resolveWithSystemGeocoder(

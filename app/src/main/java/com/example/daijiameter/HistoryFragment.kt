@@ -136,7 +136,7 @@ class HistoryFragment : Fragment() {
             val tvEndCoord = itemView.findViewById<TextView>(R.id.tvOrderEndCoord)
 
             if (o.hasStart()) {
-                tvStartName.text = if (sName.isNotBlank()) "起：$sName" else "起点：待解析地点"
+                tvStartName.text = if (sName.isNotBlank()) "起：${sName}" else "起点：待解析地点"
                 tvStartCoord.text = ReverseGeocoder.formatCoord(sLat, sLng)
                 tvStartCoord.visibility = View.VISIBLE
             } else {
@@ -161,6 +161,10 @@ class HistoryFragment : Fragment() {
                 }
 
             itemView.setOnClickListener { showOrderDetail(o) }
+            itemView.setOnLongClickListener {
+                confirmDeleteOrder(o)
+                true
+            }
             container.addView(itemView)
         }
     }
@@ -177,6 +181,31 @@ class HistoryFragment : Fragment() {
             DebugLog.e(ctx, "History", "open order detail failed", e)
             Toast.makeText(ctx, "无法打开订单详情", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun confirmDeleteOrder(o: OrderRecord) {
+        val ctx = context ?: return
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle("删除订单")
+            .setMessage(
+                String.format(
+                    Locale.US,
+                    "确定删除这笔 ¥%.2f 的订单记录吗？此操作不可恢复。",
+                    o.total
+                )
+            )
+            .setNegativeButton("取消", null)
+            .setPositiveButton("删除") { _, _ ->
+                OrderStore.deleteById(ctx, o.id)
+                refreshList()
+                Toast.makeText(ctx, "已删除订单", Toast.LENGTH_SHORT).show()
+            }
+            .create()
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        activeDialog = dialog
+        dialog.show()
     }
 
     private fun confirmClear() {

@@ -61,6 +61,16 @@ object OrderStore {
     }
 
     @Synchronized
+    fun deleteById(context: Context, orderId: String) {
+        if (orderId.isBlank()) return
+        val list = load(context)
+        val removed = list.removeAll { it.id == orderId }
+        if (removed) {
+            saveList(context, list)
+        }
+    }
+
+    @Synchronized
     fun clear(context: Context) {
         File(context.filesDir, FILE).writeText("[]")
     }

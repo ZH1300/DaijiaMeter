@@ -1,5 +1,6 @@
 package com.example.daijiameter
 
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,7 +14,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.example.daijiameter.data.Template
 import com.example.daijiameter.data.TemplateStore
@@ -27,6 +27,7 @@ import java.util.Locale
 class SettingsFragment : Fragment() {
 
     private var template: Template = Template()
+    private var templates: List<Template> = emptyList()
     private var activeDialog: AlertDialog? = null
 
     private var tvStartPrice: TextView? = null
@@ -34,11 +35,14 @@ class SettingsFragment : Fragment() {
     private var tvKmPrice: TextView? = null
     private var tvWaitPrice: TextView? = null
     private var tvNightAndLongTrip: TextView? = null
+    private var tvTemplateNameValue: TextView? = null
+    private var templateListContainer: LinearLayout? = null
     private var layoutLogEntry: View? = null
     private var switchDebugLog: MaterialSwitch? = null
 
     private var aboutIconClicks = 0
     private var lastAboutClickTs = 0L
+    private var aboutHintShown = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -52,15 +56,27 @@ class SettingsFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         val ctx = requireContext()
 
-        template = TemplateStore.load(ctx)
-
         tvStartPrice = view.findViewById(R.id.tvStartPrice)
         tvStartKm = view.findViewById(R.id.tvStartKm)
         tvKmPrice = view.findViewById(R.id.tvKmPrice)
         tvWaitPrice = view.findViewById(R.id.tvWaitPrice)
         tvNightAndLongTrip = view.findViewById(R.id.tvNightAndLongTrip)
+        tvTemplateNameValue = view.findViewById(R.id.tvTemplateNameValue)
+        templateListContainer = view.findViewById(R.id.templateListContainer)
         layoutLogEntry = view.findViewById(R.id.layoutLogEntry)
         switchDebugLog = view.findViewById(R.id.switchDebugLog)
+
+        view.findViewById<LinearLayout>(R.id.rowTemplateName).setOnClickListener {
+            editText(
+                title = "模板名称",
+                hint = "输入模板名称",
+                helper = "用于区分不同计费场景",
+                current = template.name
+            ) { newName ->
+                template.name = newName
+                saveTemplate()
+            }
+        }
 
         view.findViewById<LinearLayout>(R.id.rowStartPrice).setOnClickListener {
             editNumber(
@@ -114,6 +130,24 @@ class SettingsFragment : Fragment() {
             showNightAndLongTripDialog()
         }
 
+        view.findViewById<View>(R.id.btnNewTemplate).setOnClickListener {
+            editText(
+                title = "新建模板",
+                hint = "输入新模板名称",
+                helper = "将复制当前模板的计费参数，可继续编辑",
+                current = ""
+            ) { newName ->
+                val newTpl = template.copy(id = "", name = newName)
+                TemplateStore.save(ctx, newTpl)
+                reloadData()
+                Toast.makeText(ctx, "已创建并切换到新模板", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        view.findViewById<View>(R.id.btnDeleteTemplate).setOnClickListener {
+            confirmDeleteTemplate()
+        }
+
         val swKeepOn = view.findViewById<MaterialSwitch>(R.id.switchKeepScreenOn)
         swKeepOn.isChecked = AppPrefs.isKeepScreenOn(ctx)
         swKeepOn.setOnCheckedChangeListener { _, checked ->
@@ -127,6 +161,7 @@ class SettingsFragment : Fragment() {
         }
 
         setupHiddenLogEntry(view, ctx)
+        reloadData()
     }
 
     private fun setupHiddenLogEntry(view: View, ctx: Context) {
@@ -134,9 +169,7 @@ class SettingsFragment : Fragment() {
         val logEntry = layoutLogEntry ?: return
         val logSwitch = switchDebugLog ?: return
 
-        val unlocked = AppPrefs.isLogEntryUnlocked(ctx)
-        logEntry.visibility = if (unlocked) View.VISIBLE else View.GONE
-
+        logEntry.visibility = if (AppPrefs.isLogEntryUnlocked(ctx)) View.VISIBLE else View.GONE
         logSwitch.isChecked = AppPrefs.isLogEnabled(ctx)
         logSwitch.setOnCheckedChangeListener { _, checked ->
             AppPrefs.setLogEnabled(ctx, checked)
@@ -157,30 +190,37 @@ class SettingsFragment : Fragment() {
         }
 
         icon.setOnClickListener {
+            if (AppPrefs.isLogEntryUnlocked(ctx)) {
+                return@setOnClickListener
+            }
+
             val now = System.currentTimeMillis()
             if (now - lastAboutClickTs > 2000L) {
                 aboutIconClicks = 0
+                aboutHintShown = false
             }
             lastAboutClickTs = now
             aboutIconClicks++
 
-            if (!AppPrefs.isLogEntryUnlocked(ctx) && aboutIconClicks >= 10) {
+            if (aboutIconClicks == 5 && !aboutHintShown) {
+                aboutHintShown = true
+                Toast.makeText(ctx, "再点击 5 次开启日志入口", Toast.LENGTH_SHORT).show()
+            }
+
+            if (aboutIconClicks >= 10) {
                 aboutIconClicks = 0
+                aboutHintShown = false
                 AppPrefs.setLogEntryUnlocked(ctx, true)
                 logEntry.visibility = View.VISIBLE
                 Toast.makeText(ctx, "已开启隐藏日志入口", Toast.LENGTH_SHORT).show()
-            } else if (AppPrefs.isLogEntryUnlocked(ctx)) {
-                aboutIconClicks = 0
-                Toast.makeText(ctx, "日志入口已开启", Toast.LENGTH_SHORT).show()
-            } else if (aboutIconClicks >= 5) {
-                val remain = 10 - aboutIconClicks
-                Toast.makeText(ctx, "再点击 $remain 次开启日志入口", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     private fun showLogDialog(ctx: Context) {
-        val content = DebugLog.read(ctx).ifBlank { "暂无日志。请先开启“启用本地日志记录”，复现操作后再查看。" }
+        val content = DebugLog.read(ctx).ifBlank {
+            "暂无日志。请先开启“启用本地日志记录”，复现操作后再查看。"
+        }
 
         val tv = TextView(ctx).apply {
             text = content
@@ -214,15 +254,65 @@ class SettingsFragment : Fragment() {
         dialog.show()
     }
 
+    private fun reloadData() {
+        val ctx = context ?: return
+        templates = TemplateStore.list(ctx)
+        template = TemplateStore.load(ctx)
+        refreshTemplateList()
+        refreshValues()
+        layoutLogEntry?.visibility = if (AppPrefs.isLogEntryUnlocked(ctx)) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshTemplateList() {
+        val ctx = context ?: return
+        val container = templateListContainer ?: return
+        container.removeAllViews()
+        val inflater = LayoutInflater.from(ctx)
+
+        for (t in templates) {
+            val item = inflater.inflate(R.layout.item_template, container, false)
+            item.findViewById<TextView>(R.id.tvTemplateItemName).text = t.name
+            item.findViewById<TextView>(R.id.tvTemplateItemSummary).text =
+                "起步 ${formatNum(t.startPrice)} 元含 ${formatNum(t.startKm)} km · 里程 ${formatNum(t.kmPrice)} 元/km · 等候 ${formatNum(t.waitPricePerMin)} 元/分"
+            val badge = item.findViewById<TextView>(R.id.tvTemplateItemBadge)
+            badge.visibility = if (t.id == template.id) View.VISIBLE else View.GONE
+
+            item.setOnClickListener {
+                if (t.id != template.id) {
+                    TemplateStore.select(ctx, t.id)
+                    reloadData()
+                    Toast.makeText(ctx, "已切换到「${t.name}」", Toast.LENGTH_SHORT).show()
+                }
+            }
+            container.addView(item)
+        }
+    }
+
+    private fun confirmDeleteTemplate() {
+        val ctx = context ?: return
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle("删除模板")
+            .setMessage("确定删除当前模板「${template.name}」吗？")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("删除") { _, _ ->
+                if (TemplateStore.delete(ctx, template.id)) {
+                    reloadData()
+                    Toast.makeText(ctx, "已删除当前模板", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(ctx, "至少保留一个模板", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .create()
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        activeDialog = dialog
+        dialog.show()
+    }
+
     override fun onResume() {
         super.onResume()
-        val ctx = context ?: return
-        template = TemplateStore.load(ctx)
-        refreshValues()
-
-        val unlocked = AppPrefs.isLogEntryUnlocked(ctx)
-        layoutLogEntry?.visibility = if (unlocked) View.VISIBLE else View.GONE
-        switchDebugLog?.isChecked = AppPrefs.isLogEnabled(ctx)
+        reloadData()
     }
 
     override fun onDestroyView() {
@@ -233,12 +323,15 @@ class SettingsFragment : Fragment() {
         tvKmPrice = null
         tvWaitPrice = null
         tvNightAndLongTrip = null
+        tvTemplateNameValue = null
+        templateListContainer = null
         layoutLogEntry = null
         switchDebugLog = null
         super.onDestroyView()
     }
 
     private fun refreshValues() {
+        tvTemplateNameValue?.text = template.name
         tvStartPrice?.text = "${formatNum(template.startPrice)} 元"
         tvStartKm?.text = "${formatNum(template.startKm)} 公里"
         tvKmPrice?.text = "${formatNum(template.kmPrice)} 元/公里"
@@ -290,6 +383,51 @@ class SettingsFragment : Fragment() {
                 } else {
                     til.error = null
                     onSaved(v)
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+        }
+        activeDialog = dialog
+        dialog.show()
+    }
+
+    private fun editText(
+        title: String,
+        hint: String,
+        helper: String,
+        current: String,
+        onSaved: (String) -> Unit
+    ) {
+        val ctx = context ?: return
+        val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_edit_text, null)
+        val til = view.findViewById<TextInputLayout>(R.id.tilEditText)
+        val et = view.findViewById<TextInputEditText>(R.id.etEditText)
+
+        til.hint = hint
+        til.helperText = helper
+        et.setText(current)
+        et.setSelection(et.text?.length ?: 0)
+
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle(title)
+            .setView(view)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val raw = et.text?.toString()?.trim().orEmpty()
+                if (raw.isBlank()) {
+                    til.error = "名称不能为空"
+                } else if (raw.length > 24) {
+                    til.error = "名称不能超过 24 个字"
+                } else {
+                    til.error = null
+                    onSaved(raw)
                     dialog.dismiss()
                 }
             }
@@ -397,8 +535,8 @@ class SettingsFragment : Fragment() {
     private fun saveTemplate() {
         val ctx = context ?: return
         TemplateStore.save(ctx, template)
-        refreshValues()
-        Toast.makeText(ctx, "已保存计费规则", Toast.LENGTH_SHORT).show()
+        reloadData()
+        Toast.makeText(ctx, "已保存计费模板", Toast.LENGTH_SHORT).show()
     }
 
     private fun formatEditValue(v: Double): String {
