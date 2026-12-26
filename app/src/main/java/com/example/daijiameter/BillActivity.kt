@@ -22,6 +22,7 @@ import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager
 import com.example.daijiameter.tracking.TrackingManager.TrackPoint
 import com.example.daijiameter.util.BillRenderer
+import com.example.daijiameter.util.DebugLog
 import com.example.daijiameter.util.GeoUtils
 import com.example.daijiameter.util.ReverseGeocoder
 import com.google.android.material.appbar.MaterialToolbar
@@ -63,6 +64,12 @@ class BillActivity : AppCompatActivity() {
         })
 
         template = TrackingManager.templateSnapshot ?: TemplateStore.load(this)
+        DebugLog.i(
+            this,
+            "Bill",
+            "onCreate template=${template.name}, nightEnabled=${template.nightEnabled}, nightRange=${template.nightRangeText()}"
+        )
+
         gpsKm = TrackingManager.gpsKm
         durationMs = TrackingManager.elapsedMs()
         val waitMinInit = TrackingManager.waitMillis / 60000.0
@@ -82,18 +89,31 @@ class BillActivity : AppCompatActivity() {
         )
         findViewById<EditText>(R.id.etExtraFee).setText("0")
         findViewById<EditText>(R.id.etDiscount).setText("0")
-        findViewById<MaterialSwitch>(R.id.cbNight).isChecked = isNightNow()
+
+        val nightSwitch = findViewById<MaterialSwitch>(R.id.cbNight)
+        val autoNight = isNightNow()
+        nightSwitch.isEnabled = template.nightEnabled
+        nightSwitch.isChecked = autoNight && template.nightEnabled
+        DebugLog.i(
+            this,
+            "Bill",
+            "autoNight=$autoNight, nightEnabled=${template.nightEnabled}, initialChecked=${nightSwitch.isChecked}"
+        )
 
         findViewById<MaterialButton>(R.id.btnCompute).setOnClickListener {
+            DebugLog.i(this, "Bill", "recompute clicked")
             computeAndShow()
         }
         findViewById<MaterialButton>(R.id.btnShare).setOnClickListener {
+            DebugLog.i(this, "Bill", "share clicked")
             shareBill()
         }
         findViewById<MaterialButton>(R.id.btnSave).setOnClickListener {
+            DebugLog.i(this, "Bill", "save clicked")
             saveOrder()
         }
         findViewById<MaterialButton>(R.id.btnReset).setOnClickListener {
+            DebugLog.i(this, "Bill", "reset clicked")
             confirmReset()
         }
 
@@ -101,6 +121,7 @@ class BillActivity : AppCompatActivity() {
     }
 
     private fun handleBack() {
+        DebugLog.i(this, "Bill", "handleBack saved=$saved")
         if (saved) {
             finish()
             return
@@ -119,6 +140,7 @@ class BillActivity : AppCompatActivity() {
             .setMessage("当前账单不会被保存，确定重新开始计费吗？")
             .setNegativeButton("取消", null)
             .setPositiveButton("重新开始") { _, _ ->
+                DebugLog.i(this, "Bill", "reset and start new trip")
                 TrackingManager.reset()
                 startActivity(Intent(this, TripActivity::class.java))
                 finish()
@@ -153,7 +175,7 @@ class BillActivity : AppCompatActivity() {
             .text.toString().toDoubleOrNull() ?: 0.0
         val discount = findViewById<EditText>(R.id.etDiscount)
             .text.toString().toDoubleOrNull() ?: 0.0
-        val night = findViewById<CompoundButton>(R.id.cbNight).isChecked
+        val night = findViewById<CompoundButton>(R.id.cbNight).isChecked && template.nightEnabled
 
         val bd = FareEngine.calculate(
             template = template,
@@ -175,6 +197,11 @@ class BillActivity : AppCompatActivity() {
 
     private fun computeAndShow(): BillInput {
         val input = computeAll()
+        DebugLog.i(
+            this,
+            "Bill",
+            "compute total=${input.breakdown.total}, km=${input.correctedKm}, night=${input.night}, template=${template.name}"
+        )
         findViewById<TextView>(R.id.tvTotalBig).text =
             String.format(Locale.US, "¥ %.2f", input.breakdown.total)
         findViewById<TextView>(R.id.tvBillKmSummary).text =
@@ -363,6 +390,12 @@ class BillActivity : AppCompatActivity() {
         val needStart = startPoint != null && startName.isBlank()
         val needEnd = endPoint != null && endName.isBlank()
 
+        DebugLog.i(
+            this,
+            "Bill",
+            "share bill needStart=$needStart, needEnd=$needEnd"
+        )
+
         if (!needStart && !needEnd) {
             performShare(input, startPoint, endPoint, startName, endName)
             return
@@ -505,6 +538,13 @@ class BillActivity : AppCompatActivity() {
         )
         OrderStore.append(this, record)
 
+        DebugLog.i(
+            this,
+            "Bill",
+            "save order id=${record.id}, template=${record.template.name}, night=${record.night}, " +
+                "templateNightEnabled=${record.template.nightEnabled}, total=${record.total}"
+        )
+
         val appCtx = applicationContext
         if (startPoint != null && cachedStartName.isBlank()) {
             ReverseGeocoder.resolve(appCtx, sLat, sLng) { resolved ->
@@ -515,6 +555,7 @@ class BillActivity : AppCompatActivity() {
                         startName = resolved,
                         endName = null
                     )
+                    DebugLog.i(appCtx, "Bill", "start name resolved=$resolved")
                 }
             }
         }
@@ -527,6 +568,7 @@ class BillActivity : AppCompatActivity() {
                         startName = null,
                         endName = resolved
                     )
+                    DebugLog.i(appCtx, "Bill", "end name resolved=$resolved")
                 }
             }
         }

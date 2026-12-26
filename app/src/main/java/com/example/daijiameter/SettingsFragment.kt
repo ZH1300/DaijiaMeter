@@ -53,9 +53,15 @@ class SettingsFragment : Fragment() {
         layoutLogEntry = view.findViewById(R.id.layoutLogEntry)
         switchDebugLog = view.findViewById(R.id.switchDebugLog)
 
+        view.findViewById<TextView>(R.id.tvAppVersion)?.text =
+            "版本号：v${BuildConfig.VERSION_NAME}"
+
         view.findViewById<View>(R.id.btnNewTemplate).setOnClickListener {
-            val newTpl = TemplateStore.createFrom(ctx, TemplateStore.load(ctx))
-            openTemplateEditor(newTpl.id)
+            DebugLog.i(ctx, "Settings", "new template clicked")
+            startActivity(
+                Intent(ctx, TemplateEditActivity::class.java)
+                    .putExtra(TemplateEditActivity.EXTRA_NEW_TEMPLATE, true)
+            )
         }
 
         view.findViewById<View>(R.id.btnDeleteTemplate).setOnClickListener {
@@ -66,12 +72,14 @@ class SettingsFragment : Fragment() {
         swKeepOn.isChecked = AppPrefs.isKeepScreenOn(ctx)
         swKeepOn.setOnCheckedChangeListener { _, checked ->
             AppPrefs.setKeepScreenOn(ctx, checked)
+            DebugLog.i(ctx, "Settings", "keepScreenOn=$checked")
         }
 
         val swVoice = view.findViewById<MaterialSwitch>(R.id.switchVoice)
         swVoice.isChecked = AppPrefs.isVoiceEnabled(ctx)
         swVoice.setOnCheckedChangeListener { _, checked ->
             AppPrefs.setVoiceEnabled(ctx, checked)
+            DebugLog.i(ctx, "Settings", "voiceEnabled=$checked")
         }
 
         setupHiddenLogEntry(view, ctx)
@@ -80,6 +88,7 @@ class SettingsFragment : Fragment() {
 
     private fun openTemplateEditor(templateId: String) {
         val ctx = context ?: return
+        DebugLog.i(ctx, "Settings", "open template editor id=$templateId")
         val intent = Intent(ctx, TemplateEditActivity::class.java).apply {
             putExtra(TemplateEditActivity.EXTRA_TEMPLATE_ID, templateId)
         }
@@ -190,6 +199,23 @@ class SettingsFragment : Fragment() {
         container.removeAllViews()
         val inflater = LayoutInflater.from(ctx)
 
+        if (templates.isEmpty()) {
+            val emptyView = TextView(ctx).apply {
+                text = "暂无计费模板，请点击下方“新建模板”创建"
+                textSize = 14f
+                setPadding(0, dp(16), 0, dp(16))
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        ctx,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                        0xFF5E534C.toInt()
+                    )
+                )
+            }
+            container.addView(emptyView)
+            return
+        }
+
         for (t in templates) {
             val item = inflater.inflate(R.layout.item_template, container, false)
             item.findViewById<TextView>(R.id.tvTemplateItemName).text = t.name
@@ -206,15 +232,29 @@ class SettingsFragment : Fragment() {
             badge.visibility = if (t.id == template.id) View.VISIBLE else View.GONE
 
             item.setOnClickListener {
-                TemplateStore.select(ctx, t.id)
+                if (t.id != template.id) {
+                    TemplateStore.select(ctx, t.id)
+                    reloadData()
+                    Toast.makeText(ctx, "已切换到「${t.name}」", Toast.LENGTH_SHORT).show()
+                    DebugLog.i(ctx, "Settings", "switch template to id=${t.id}, name=${t.name}")
+                }
+            }
+
+            item.findViewById<View>(R.id.btnEditTemplateItem).setOnClickListener {
                 openTemplateEditor(t.id)
             }
+
             container.addView(item)
         }
     }
 
     private fun confirmDeleteCurrentTemplate() {
         val ctx = context ?: return
+        val all = TemplateStore.list(ctx)
+        if (all.isEmpty()) {
+            Toast.makeText(ctx, "暂无模板可删除", Toast.LENGTH_SHORT).show()
+            return
+        }
         val current = TemplateStore.load(ctx)
         val dialog = MaterialAlertDialogBuilder(ctx)
             .setTitle("删除模板")

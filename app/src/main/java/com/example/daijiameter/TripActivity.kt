@@ -25,6 +25,7 @@ import com.example.daijiameter.data.TemplateStore
 import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager
 import com.example.daijiameter.tracking.TrackingService
+import com.example.daijiameter.util.DebugLog
 import com.example.daijiameter.util.TripMapRenderer
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -55,11 +56,28 @@ class TripActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_trip)
 
+        if (!TrackingManager.isRunning && TemplateStore.list(this).isEmpty()) {
+            DebugLog.i(this, "Trip", "start blocked: no templates")
+            Toast.makeText(this, "请先创建计费模板", Toast.LENGTH_SHORT).show()
+            startActivity(
+                Intent(this, TemplateEditActivity::class.java)
+                    .putExtra(TemplateEditActivity.EXTRA_NEW_TEMPLATE, true)
+            )
+            finish()
+            return
+        }
+
         template = if (TrackingManager.isRunning) {
             TrackingManager.templateSnapshot ?: TemplateStore.load(this)
         } else {
             TemplateStore.load(this)
         }
+
+        DebugLog.i(
+            this,
+            "Trip",
+            "onCreate template=${template.name}, nightEnabled=${template.nightEnabled}, nightRange=${template.nightRangeText()}"
+        )
 
         toolbar = findViewById(R.id.toolbar)
         toolbar.setNavigationOnClickListener { leaveTripWithHint() }
@@ -82,7 +100,13 @@ class TripActivity : AppCompatActivity() {
         bindRuleCard()
 
         findViewById<MaterialButton>(R.id.btnWait).setOnClickListener {
-            if (TrackingManager.isWaiting) TrackingManager.stopWait() else TrackingManager.startWait()
+            if (TrackingManager.isWaiting) {
+                TrackingManager.stopWait()
+                DebugLog.i(this, "Trip", "stop wait")
+            } else {
+                TrackingManager.startWait()
+                DebugLog.i(this, "Trip", "start wait")
+            }
             refresh()
         }
 
@@ -91,6 +115,7 @@ class TripActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btnFinish).setOnClickListener {
+            DebugLog.i(this, "Trip", "finish trip, km=${TrackingManager.gpsKm}")
             TrackingManager.finish()
             stopService(Intent(this, TrackingService::class.java))
             startActivity(Intent(this, BillActivity::class.java))
@@ -98,6 +123,7 @@ class TripActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btnCancel).setOnClickListener {
+            DebugLog.i(this, "Trip", "cancel trip")
             TrackingManager.reset()
             stopService(Intent(this, TrackingService::class.java))
             finish()
@@ -108,6 +134,7 @@ class TripActivity : AppCompatActivity() {
 
     private fun leaveTripWithHint() {
         if (TrackingManager.isRunning) {
+            DebugLog.i(this, "Trip", "leave trip with running state")
             Toast.makeText(
                 this,
                 "行程仍在计费中，可在首页点击「计费中」返回",
@@ -179,8 +206,10 @@ class TripActivity : AppCompatActivity() {
     private fun togglePause() {
         if (TrackingManager.isPaused) {
             TrackingManager.resume()
+            DebugLog.i(this, "Trip", "resume billing")
         } else {
             TrackingManager.pause()
+            DebugLog.i(this, "Trip", "pause billing")
         }
         refresh()
     }
@@ -205,6 +234,11 @@ class TripActivity : AppCompatActivity() {
             TrackingManager.start()
             TrackingManager.setTemplate(template)
             TrackingManager.seedFromLastKnown(this)
+            DebugLog.i(
+                this,
+                "Trip",
+                "start tracking template=${template.name}, templateId=${template.id}"
+            )
             if (AppPrefs.isVoiceEnabled(this)) {
                 Toast.makeText(this, "已开始计费，正在记录轨迹", Toast.LENGTH_SHORT).show()
             }
@@ -228,8 +262,10 @@ class TripActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_LOCATION && hasLocationPermission()) {
+            DebugLog.i(this, "Trip", "location permission granted")
             startTracking()
         } else if (requestCode == REQ_LOCATION) {
+            DebugLog.e(this, "Trip", "location permission denied")
             Toast.makeText(this, "需要定位权限才能记录里程与轨迹", Toast.LENGTH_LONG).show()
             finish()
         }
@@ -257,6 +293,7 @@ class TripActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        DebugLog.i(this, "Trip", "onDestroy")
         try {
             mapView.stopLoading()
             mapView.removeAllViews()

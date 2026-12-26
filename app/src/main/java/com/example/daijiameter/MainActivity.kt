@@ -1,13 +1,18 @@
 package com.example.daijiameter
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
+import com.example.daijiameter.data.TemplateStore
+import com.example.daijiameter.util.DebugLog
+import com.example.daijiameter.util.UpdateChecker
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class MainActivity : AppCompatActivity() {
 
@@ -58,6 +63,43 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+
+        if (savedInstanceState == null && TemplateStore.list(this).isEmpty()) {
+            DebugLog.i(this, "MainActivity", "no templates, guide to create template")
+            startActivity(
+                Intent(this, TemplateEditActivity::class.java)
+                    .putExtra(TemplateEditActivity.EXTRA_NEW_TEMPLATE, true)
+            )
+        }
+
+        UpdateChecker.check(this) { info ->
+            if (info != null && !isFinishing && !isDestroyed) {
+                showUpdateDialog(info)
+            }
+        }
+    }
+
+    private fun showUpdateDialog(info: UpdateChecker.UpdateInfo) {
+        DebugLog.i(
+            this,
+            "MainActivity",
+            "show update dialog new=${info.versionName}, code=${info.versionCode}"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("发现新版本 v${info.versionName}")
+            .setMessage(info.notes.ifBlank { "建议更新到最新版本" })
+            .setNegativeButton("稍后", null)
+            .setPositiveButton("前往下载") { _, _ ->
+                val url = info.downloadUrl.ifBlank {
+                    "https://github.com/ZH1300/DaijiaMeter/releases/latest"
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                    DebugLog.e(this, "MainActivity", "open download url failed", e)
+                }
+            }
+            .show()
     }
 
     private fun applyFoldableBottomNavWidth() {

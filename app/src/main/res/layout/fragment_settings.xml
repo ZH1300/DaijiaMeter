@@ -167,10 +167,11 @@
                         android:textSize="13sp" />
 
                     <TextView
+                        android:id="@+id/tvAppVersion"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="版本号：v1.9.0"
+                        android:text="版本号"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 

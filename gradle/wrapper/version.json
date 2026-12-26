@@ -1,0 +1,6 @@
+{
+  "versionCode": 20,
+  "versionName": "2.0.0",
+  "downloadUrl": "https://github.com/ZH1300/DaijiaMeter/releases/latest",
+  "notes": "1. 优化模板切换方式，点击直接切换，编辑需点编辑按钮\n2. 订单详情模板与计费时段与实际使用一致\n3. 增加关键位置日志检测\n4. 版本号统一，增加应用更新检测\n5. 计费模板默认为空，首次启动引导创建"
+}

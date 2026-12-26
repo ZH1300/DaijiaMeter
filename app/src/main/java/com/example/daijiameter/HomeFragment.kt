@@ -14,6 +14,7 @@ import com.example.daijiameter.data.Template
 import com.example.daijiameter.data.TemplateStore
 import com.example.daijiameter.fare.FareEngine
 import com.example.daijiameter.tracking.TrackingManager
+import com.example.daijiameter.util.DebugLog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
@@ -69,15 +70,25 @@ class HomeFragment : Fragment() {
             (activity as? MainActivity)?.selectTab(R.id.nav_settings)
         }
         view.findViewById<View>(R.id.cardTemplate).setOnClickListener {
-            (activity as? MainActivity)?.selectTab(R.id.nav_settings)
+            val ctx = context ?: return@setOnClickListener
+            if (TemplateStore.list(ctx).isEmpty()) {
+                DebugLog.i(ctx, "Home", "template card click, no templates, open create")
+                startActivity(
+                    Intent(ctx, TemplateEditActivity::class.java)
+                        .putExtra(TemplateEditActivity.EXTRA_NEW_TEMPLATE, true)
+                )
+            } else {
+                (activity as? MainActivity)?.selectTab(R.id.nav_settings)
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
         val ctx = context ?: return
-        currentTemplate = TemplateStore.load(ctx)
-        loadTemplateSummary()
+        val hasTemplate = TemplateStore.list(ctx).isNotEmpty()
+        currentTemplate = if (hasTemplate) TemplateStore.load(ctx) else Template()
+        loadTemplateSummary(hasTemplate)
 
         refreshRunningState()
         handler.removeCallbacks(ticker)
@@ -102,11 +113,17 @@ class HomeFragment : Fragment() {
         super.onDestroyView()
     }
 
-    private fun loadTemplateSummary() {
-        val t = currentTemplate
+    private fun loadTemplateSummary(hasTemplate: Boolean) {
         val nameView = tvTemplateName ?: return
         val detailView = tvTemplateDetail ?: return
 
+        if (!hasTemplate) {
+            nameView.text = "未配置计费模板"
+            detailView.text = "点击前往创建计费模板"
+            return
+        }
+
+        val t = currentTemplate
         nameView.text = t.name
 
         detailView.text = buildString {
@@ -133,6 +150,15 @@ class HomeFragment : Fragment() {
 
     private fun openTripOrResume() {
         val ctx = context ?: return
+        if (TemplateStore.list(ctx).isEmpty()) {
+            DebugLog.i(ctx, "Home", "start trip blocked: no templates")
+            ToastCompat.show(ctx, "请先创建计费模板")
+            startActivity(
+                Intent(ctx, TemplateEditActivity::class.java)
+                    .putExtra(TemplateEditActivity.EXTRA_NEW_TEMPLATE, true)
+            )
+            return
+        }
         val intent = Intent(ctx, TripActivity::class.java).apply {
             if (TrackingManager.isRunning) {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

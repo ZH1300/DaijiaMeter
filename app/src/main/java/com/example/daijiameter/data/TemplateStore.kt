@@ -3,6 +3,7 @@ package com.example.daijiameter.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import com.example.daijiameter.util.DebugLog
 import java.io.File
 import java.util.UUID
 
@@ -14,18 +15,13 @@ object TemplateStore {
         val items: MutableList<Template>
     )
 
-    private fun defaultStore(): Store {
-        val t = Template(id = UUID.randomUUID().toString())
-        return Store(t.id, mutableListOf(t))
-    }
+    private fun emptyStore(): Store = Store("", mutableListOf())
 
     @Synchronized
     private fun readStore(context: Context): Store {
         val f = File(context.filesDir, FILE)
         if (!f.exists()) {
-            val s = defaultStore()
-            writeStore(context, s)
-            return s
+            return emptyStore()
         }
         return try {
             val root = JSONObject(f.readText())
@@ -38,15 +34,13 @@ object TemplateStore {
                     val ensured = if (t.id.isBlank()) t.copy(id = UUID.randomUUID().toString()) else t
                     items.add(ensured)
                 }
-                if (items.isEmpty()) {
-                    items.add(Template(id = UUID.randomUUID().toString()))
-                }
                 var selectedId = root.optString("selectedId", "")
                 if (items.none { it.id == selectedId }) {
-                    selectedId = items.first().id
+                    selectedId = items.firstOrNull()?.id.orEmpty()
                 }
                 Store(selectedId, items)
             } else {
+                // 兼容旧版单模板格式
                 val t = Template.fromJson(root)
                 val ensured = if (t.id.isBlank()) t.copy(id = UUID.randomUUID().toString()) else t
                 val store = Store(ensured.id, mutableListOf(ensured))
@@ -54,7 +48,8 @@ object TemplateStore {
                 store
             }
         } catch (e: Exception) {
-            defaultStore()
+            DebugLog.e(context, "TemplateStore", "readStore failed", e)
+            emptyStore()
         }
     }
 
@@ -89,11 +84,13 @@ object TemplateStore {
     @Synchronized
     fun load(context: Context): Template {
         val store = readStore(context)
-        return store.items.firstOrNull { it.id == store.selectedId } ?: store.items.first()
+        return store.items.firstOrNull { it.id == store.selectedId }
+            ?: store.items.firstOrNull()
+            ?: Template()
     }
 
     @Synchronized
-    fun save(context: Context, template: Template): Template {
+    fun save(context: Context, template: Template, select: Boolean = true): Template {
         val store = readStore(context)
         val saved = if (template.id.isBlank()) {
             template.copy(id = UUID.randomUUID().toString())
@@ -106,8 +103,15 @@ object TemplateStore {
         } else {
             store.items.add(saved)
         }
-        store.selectedId = saved.id
+        if (select || store.selectedId.isBlank()) {
+            store.selectedId = saved.id
+        }
         writeStore(context, store)
+        DebugLog.i(
+            context,
+            "TemplateStore",
+            "save template id=${saved.id}, name=${saved.name}, select=$select, selected=${store.selectedId}"
+        )
         return saved
     }
 
@@ -121,6 +125,7 @@ object TemplateStore {
         store.items.add(t)
         store.selectedId = t.id
         writeStore(context, store)
+        DebugLog.i(context, "TemplateStore", "createFrom id=${t.id}, name=${t.name}")
         return t
     }
 
@@ -131,6 +136,7 @@ object TemplateStore {
         if (store.items.any { it.id == id }) {
             store.selectedId = id
             writeStore(context, store)
+            DebugLog.i(context, "TemplateStore", "select template id=$id")
         }
     }
 
@@ -144,6 +150,7 @@ object TemplateStore {
             store.selectedId = store.items.first().id
         }
         writeStore(context, store)
+        DebugLog.i(context, "TemplateStore", "delete template id=$id, remain=${store.items.size}")
         return true
     }
 }

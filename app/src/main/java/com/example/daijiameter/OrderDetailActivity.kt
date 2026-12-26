@@ -20,6 +20,7 @@ import com.example.daijiameter.util.TrackMapView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import java.util.Calendar
 import java.util.Locale
 
 class OrderDetailActivity : AppCompatActivity() {
@@ -69,13 +70,29 @@ class OrderDetailActivity : AppCompatActivity() {
 
     private fun populate() {
         val dateStr = DateFormat.format("yyyy-MM-dd HH:mm", order.createdAt).toString()
+        val useNight = order.night && order.template.nightEnabled
+        val modeText = if (useNight) "夜间时段" else "白天时段"
+
+        val cal = Calendar.getInstance().apply { timeInMillis = order.startTime }
+        val autoNight = FareEngine.isNight(
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            order.template
+        )
+
+        DebugLog.i(
+            this,
+            "OrderDetail",
+            "order template=${order.template.name}, templateId=${order.template.id}, " +
+                "orderNight=${order.night}, templateNightEnabled=${order.template.nightEnabled}, " +
+                "useNight=$useNight, autoNight=$autoNight, nightRange=${order.template.nightRangeText()}"
+        )
 
         findViewById<TextView>(R.id.tvTotal).text =
             String.format(Locale.US, "¥ %.2f", order.total)
         findViewById<TextView>(R.id.tvSubtitle).text =
             "$dateStr · 计价模板：${order.template.name}"
-        findViewById<TextView>(R.id.tvModeBadge).text =
-            if (order.night) "夜间时段" else "白天时段"
+        findViewById<TextView>(R.id.tvModeBadge).text = modeText
 
         findViewById<TextView>(R.id.tvGpsKm).text =
             String.format(Locale.US, "%.2f 公里", order.gpsKm)
@@ -88,8 +105,7 @@ class OrderDetailActivity : AppCompatActivity() {
             String.format(Locale.US, "%.1f 分钟", order.waitMin)
         findViewById<TextView>(R.id.tvTrackCount).text =
             "${order.effectiveRawTrackCount()} 个点"
-        findViewById<TextView>(R.id.tvMode).text =
-            if (order.night) "夜间时段" else "白天时段"
+        findViewById<TextView>(R.id.tvMode).text = modeText
 
         val sLat = order.effectiveStartLat()
         val sLng = order.effectiveStartLng()
@@ -168,7 +184,6 @@ class OrderDetailActivity : AppCompatActivity() {
         val container = findViewById<LinearLayout>(R.id.detailBreakdownContainer)
         container.removeAllViews()
 
-        val useNight = order.night && order.template.nightEnabled
         val effectiveKmPrice = if (useNight) order.template.nightKmPrice else order.template.dayKmPrice
         val overKm = (order.correctedKm - order.template.startKm).coerceAtLeast(0.0)
         val extraWaitMin = (order.waitMin - order.template.freeWaitMin).coerceAtLeast(0.0)
@@ -239,6 +254,7 @@ class OrderDetailActivity : AppCompatActivity() {
         } else {
             tvStartSub.visibility = View.GONE
         }
+        DebugLog.i(this, "OrderDetail", "showStartName raw=$name, primary=$primary, secondary=$secondary")
     }
 
     private fun showEndName(name: String) {
@@ -250,10 +266,12 @@ class OrderDetailActivity : AppCompatActivity() {
         } else {
             tvEndSub.visibility = View.GONE
         }
+        DebugLog.i(this, "OrderDetail", "showEndName raw=$name, primary=$primary, secondary=$secondary")
     }
 
     private fun resolveStartName(lat: Double, lng: Double, hadName: Boolean) {
         val appCtx = applicationContext
+        DebugLog.i(this, "OrderDetail", "resolveStartName lat=$lat, lng=$lng, hadName=$hadName")
         ReverseGeocoder.resolve(appCtx, lat, lng) { resolved ->
             if (isFinishing || isDestroyed) return@resolve
             if (resolved.isNotBlank()) {
@@ -272,6 +290,7 @@ class OrderDetailActivity : AppCompatActivity() {
 
     private fun resolveEndName(lat: Double, lng: Double, hadName: Boolean) {
         val appCtx = applicationContext
+        DebugLog.i(this, "OrderDetail", "resolveEndName lat=$lat, lng=$lng, hadName=$hadName")
         ReverseGeocoder.resolve(appCtx, lat, lng) { resolved ->
             if (isFinishing || isDestroyed) return@resolve
             if (resolved.isNotBlank()) {

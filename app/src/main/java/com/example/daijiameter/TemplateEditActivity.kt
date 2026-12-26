@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.daijiameter.data.Template
 import com.example.daijiameter.data.TemplateStore
+import com.example.daijiameter.util.DebugLog
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -17,6 +18,7 @@ import java.util.Locale
 class TemplateEditActivity : AppCompatActivity() {
 
     private lateinit var template: Template
+    private var isNew: Boolean = false
 
     private lateinit var tilTemplateName: TextInputLayout
     private lateinit var etTemplateName: TextInputEditText
@@ -57,7 +59,27 @@ class TemplateEditActivity : AppCompatActivity() {
         setContentView(R.layout.activity_template_edit)
 
         val id = intent.getStringExtra(EXTRA_TEMPLATE_ID).orEmpty()
-        template = TemplateStore.getById(this, id) ?: TemplateStore.load(this)
+        val forceNew = intent.getBooleanExtra(EXTRA_NEW_TEMPLATE, false)
+        isNew = forceNew || id.isBlank()
+
+        template = if (isNew) {
+            Template()
+        } else {
+            val found = TemplateStore.getById(this, id)
+            if (found == null) {
+                DebugLog.e(this, "TemplateEdit", "template not found id=$id")
+                Toast.makeText(this, "模板不存在", Toast.LENGTH_SHORT).show()
+                finish()
+                return
+            }
+            found
+        }
+
+        DebugLog.i(
+            this,
+            "TemplateEdit",
+            "open isNew=$isNew, id=${template.id}, name=${template.name}"
+        )
 
         bindViews()
         setupToolbar()
@@ -124,6 +146,7 @@ class TemplateEditActivity : AppCompatActivity() {
 
     private fun setupToolbar() {
         val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        toolbar.title = if (isNew) "新建计费模板" else "编辑计费模板"
         toolbar.setNavigationOnClickListener { finish() }
     }
 
@@ -135,6 +158,11 @@ class TemplateEditActivity : AppCompatActivity() {
                     nightStartHour = h
                     nightStartMinute = m
                     updateTimeLabels()
+                    DebugLog.i(
+                        this,
+                        "TemplateEdit",
+                        "nightStartTime set ${formatTime(h, m)}"
+                    )
                 },
                 nightStartHour,
                 nightStartMinute,
@@ -149,6 +177,11 @@ class TemplateEditActivity : AppCompatActivity() {
                     nightEndHour = h
                     nightEndMinute = m
                     updateTimeLabels()
+                    DebugLog.i(
+                        this,
+                        "TemplateEdit",
+                        "nightEndTime set ${formatTime(h, m)}"
+                    )
                 },
                 nightEndHour,
                 nightEndMinute,
@@ -211,6 +244,7 @@ class TemplateEditActivity : AppCompatActivity() {
         val name = etTemplateName.text?.toString()?.trim().orEmpty()
         if (name.isBlank()) {
             tilTemplateName.error = "模板名称不能为空"
+            DebugLog.e(this, "TemplateEdit", "save failed: empty name")
             return
         }
         tilTemplateName.error = null
@@ -233,11 +267,13 @@ class TemplateEditActivity : AppCompatActivity() {
             val endTotal = nightEndHour * 60 + nightEndMinute
             if (startTotal == endTotal) {
                 Toast.makeText(this, "夜间开始时间与结束时间不能相同", Toast.LENGTH_SHORT).show()
+                DebugLog.e(this, "TemplateEdit", "save failed: night start == end")
                 return
             }
         }
         if (longTripEnabled && threshold <= 0.0) {
             tilLongTripThreshold.error = "远途阈值需大于 0"
+            DebugLog.e(this, "TemplateEdit", "save failed: threshold <= 0")
             return
         }
         tilLongTripThreshold.error = null
@@ -261,7 +297,17 @@ class TemplateEditActivity : AppCompatActivity() {
             longTripPricePer10Km = longTripPrice
         )
 
-        TemplateStore.save(this, updated)
+        val currentSelected = TemplateStore.selectedId(this)
+        val shouldSelect = isNew || updated.id == currentSelected
+        val saved = TemplateStore.save(this, updated, select = shouldSelect)
+
+        DebugLog.i(
+            this,
+            "TemplateEdit",
+            "saved id=${saved.id}, name=${saved.name}, isNew=$isNew, select=$shouldSelect, " +
+                "nightEnabled=${saved.nightEnabled}, nightRange=${saved.nightRangeText()}"
+        )
+
         Toast.makeText(this, "计费模板已保存", Toast.LENGTH_SHORT).show()
         finish()
     }
@@ -276,6 +322,7 @@ class TemplateEditActivity : AppCompatActivity() {
         if (v == null || v < 0.0) {
             til.error = "请输入有效的${label}"
             et.requestFocus()
+            DebugLog.e(this, "TemplateEdit", "invalid number for $label raw=$raw")
             return null
         }
         til.error = null
@@ -296,6 +343,7 @@ class TemplateEditActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_TEMPLATE_ID = "extra_template_id"
+        const val EXTRA_NEW_TEMPLATE = "extra_new_template"
         private const val KEY_NS_H = "ns_h"
         private const val KEY_NS_M = "ns_m"
         private const val KEY_NE_H = "ne_h"

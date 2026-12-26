@@ -11,15 +11,18 @@ android {
         applicationId = "com.example.daijiameter"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.7.0"
+        versionCode = 20
+        versionName = "2.0.0"
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {
-        val keystorePath = System.getenv("KEYSTORE_PATH")
-        if (!keystorePath.isNullOrBlank()) {
+        if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
             create("release") {
-                storeFile = file(keystorePath)
+                storeFile = file(System.getenv("KEYSTORE_PATH")!!)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
