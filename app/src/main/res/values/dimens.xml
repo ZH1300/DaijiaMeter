@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="page_horizontal_padding">16dp</dimen>
+    <dimen name="card_gap">12dp</dimen>
+    <dimen name="trip_map_height">210dp</dimen>
+    <dimen name="detail_map_height">240dp</dimen>
+</resources>

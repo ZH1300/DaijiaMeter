@@ -8,14 +8,14 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="16dp">
 
-        <!-- 品牌卡片 -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
+            android:layout_marginHorizontal="@dimen/page_horizontal_padding"
             android:layout_marginTop="16dp"
             app:cardBackgroundColor="?attr/colorPrimaryContainer"
             app:cardCornerRadius="24dp"
@@ -27,11 +27,11 @@
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
                 android:paddingHorizontal="20dp"
-                android:paddingVertical="26dp">
+                android:paddingVertical="24dp">
 
                 <ImageView
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_car"
                     app:tint="?attr/colorOnPrimaryContainer" />
@@ -39,10 +39,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:text="代驾工具"
                     android:textColor="?attr/colorOnPrimaryContainer"
-                    android:textSize="28sp"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -51,21 +51,16 @@
                     android:layout_marginTop="4dp"
                     android:text="自己接单 · 自己算账"
                     android:textColor="?attr/colorOnPrimaryContainer"
-                    android:textSize="14sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <!-- 行程进行中卡片 -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardLiveStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
+            android:layout_marginHorizontal="@dimen/page_horizontal_padding"
+            android:layout_marginTop="@dimen/card_gap"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone"
@@ -115,12 +110,11 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 主操作卡片 -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginHorizontal="@dimen/page_horizontal_padding"
+            android:layout_marginTop="@dimen/card_gap"
             app:cardBackgroundColor="?attr/colorSurface"
             app:cardCornerRadius="24dp">
 
@@ -179,18 +173,12 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <!-- 当前计价模板卡片 -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardTemplate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="16dp"
+            android:layout_marginHorizontal="@dimen/page_horizontal_padding"
+            android:layout_marginTop="@dimen/card_gap"
             android:clickable="true"
             android:focusable="true"
             app:cardBackgroundColor="?attr/colorSurfaceVariant"
@@ -213,10 +201,11 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:lineSpacingExtra="2dp"
-                        android:text="当前计价模板"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="当前计费模板"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <ImageView
@@ -232,10 +221,10 @@
                     android:id="@+id/tvTemplateDetail"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:lineSpacingExtra="4dp"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="3dp"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

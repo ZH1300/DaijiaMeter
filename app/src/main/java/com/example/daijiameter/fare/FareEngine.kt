@@ -16,6 +16,20 @@ data class FareBreakdown(
 )
 
 object FareEngine {
+
+    fun isNight(hour: Int, minute: Int, template: Template): Boolean {
+        if (!template.nightEnabled) return false
+        val cur = hour * 60 + minute
+        val start = template.nightStartHour * 60 + template.nightStartMinute
+        val end = template.nightEndHour * 60 + template.nightEndMinute
+        if (start == end) return false
+        return if (start < end) {
+            cur in start until end
+        } else {
+            cur >= start || cur < end
+        }
+    }
+
     fun calculate(
         template: Template,
         km: Double,
@@ -24,13 +38,17 @@ object FareEngine {
         extraFee: Double,
         discount: Double
     ): FareBreakdown {
-        val start = round2(template.startPrice)
+        val useNight = night && template.nightEnabled
+        val startPrice = if (useNight) template.nightStartPrice else template.dayStartPrice
+        val kmPrice = if (useNight) template.nightKmPrice else template.dayKmPrice
+
+        val start = round2(startPrice)
         val extraKm = (km - template.startKm).coerceAtLeast(0.0)
-        val kmFee = round2(extraKm * template.kmPrice)
+        val kmFee = round2(extraKm * kmPrice)
         val waitFee = round2(
             (waitMin - template.freeWaitMin).coerceAtLeast(0.0) * template.waitPricePerMin
         )
-        val nightFee = if (night && template.nightEnabled) round2(template.nightSurcharge) else 0.0
+        val nightFee = 0.0
         val longTripFee = if (template.longTripEnabled && km > template.longTripThresholdKm) {
             val units = ceil((km - template.longTripThresholdKm) / 10.0)
             round2(units * template.longTripPricePer10Km)

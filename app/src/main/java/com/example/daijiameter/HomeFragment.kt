@@ -107,21 +107,27 @@ class HomeFragment : Fragment() {
         val nameView = tvTemplateName ?: return
         val detailView = tvTemplateDetail ?: return
 
-        nameView.text =
-            "${t.name} · 起步 ${formatNum(t.startPrice)} 元（含 ${formatNum(t.startKm)} 公里）"
+        nameView.text = t.name
 
         detailView.text = buildString {
-            append("里程 ${formatNum(t.kmPrice)} 元/公里 · 免费等候 ${formatNum(t.freeWaitMin)} 分钟 · 等候 ${formatNum(t.waitPricePerMin)} 元/分钟\n")
-            append("夜间加价：${if (t.nightEnabled) "${formatNum(t.nightSurcharge)} 元/单" else "未启用"}\n")
             append(
-                "远途返程：${
-                    if (t.longTripEnabled) {
-                        "超 ${formatNum(t.longTripThresholdKm)} 公里后每 10 公里 +${formatNum(t.longTripPricePer10Km)} 元"
-                    } else {
-                        "未启用"
-                    }
-                }"
+                "白天：起步 ¥${formatNum(t.dayStartPrice)}（含 ${formatNum(t.startKm)} 公里）· 里程 ¥${formatNum(t.dayKmPrice)}/公里\n"
             )
+            if (t.nightEnabled) {
+                append(
+                    "夜间（${t.nightRangeText()}）：起步 ¥${formatNum(t.nightStartPrice)} · 里程 ¥${formatNum(t.nightKmPrice)}/公里\n"
+                )
+            } else {
+                append("夜间：未启用差异化计费\n")
+            }
+            append(
+                "等候：免费 ${formatNum(t.freeWaitMin)} 分钟，之后 ¥${formatNum(t.waitPricePerMin)}/分钟"
+            )
+            if (t.longTripEnabled) {
+                append(
+                    " · 远途：超 ${formatNum(t.longTripThresholdKm)} 公里每 10 公里 +¥${formatNum(t.longTripPricePer10Km)}"
+                )
+            }
         }
     }
 
@@ -171,12 +177,12 @@ class HomeFragment : Fragment() {
             card.visibility = View.VISIBLE
             val km = TrackingManager.gpsKm
             val waitMin = TrackingManager.waitMillis / 60000.0
-            val nightNow = isNightNow()
+            val nightNow = isNightNow(template)
             val estimate = FareEngine.calculate(
                 template = template,
                 km = km,
                 waitMin = waitMin,
-                night = nightNow && template.nightEnabled,
+                night = nightNow,
                 extraFee = 0.0,
                 discount = 0.0
             )
@@ -247,9 +253,13 @@ class HomeFragment : Fragment() {
         btn.iconTint = stateList
     }
 
-    private fun isNightNow(): Boolean {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hour >= 22 || hour < 6
+    private fun isNightNow(template: Template): Boolean {
+        val cal = Calendar.getInstance()
+        return FareEngine.isNight(
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            template
+        )
     }
 
     private fun formatDuration(ms: Long): String {

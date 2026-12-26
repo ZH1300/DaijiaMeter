@@ -159,8 +159,20 @@ class TripActivity : AppCompatActivity() {
             R.id.tvRuleStart,
             "起步价（含 ${formatNum(template.startKm)} 公里）"
         )
-        setTextIfChanged(R.id.tvRuleStartPrice, "¥${formatNum(template.startPrice)}")
-        setTextIfChanged(R.id.tvRuleKmPrice, "¥${formatNum(template.kmPrice)}")
+
+        val startPriceText = if (template.nightEnabled) {
+            "白 ¥${formatNum(template.dayStartPrice)} · 夜 ¥${formatNum(template.nightStartPrice)}"
+        } else {
+            "¥${formatNum(template.dayStartPrice)}"
+        }
+        setTextIfChanged(R.id.tvRuleStartPrice, startPriceText)
+
+        val kmPriceText = if (template.nightEnabled) {
+            "白 ¥${formatNum(template.dayKmPrice)} · 夜 ¥${formatNum(template.nightKmPrice)}"
+        } else {
+            "¥${formatNum(template.dayKmPrice)}"
+        }
+        setTextIfChanged(R.id.tvRuleKmPrice, kmPriceText)
         setTextIfChanged(R.id.tvRuleWaitPrice, "¥${formatNum(template.waitPricePerMin)}")
     }
 
@@ -263,7 +275,7 @@ class TripActivity : AppCompatActivity() {
             template = template,
             km = km,
             waitMin = waitMin,
-            night = nightNow && template.nightEnabled,
+            night = nightNow,
             extraFee = 0.0,
             discount = 0.0
         )
@@ -286,7 +298,6 @@ class TripActivity : AppCompatActivity() {
         }
 
         val btnPause = findViewById<MaterialButton>(R.id.btnPause)
-        val tvStatus = findViewById<TextView>(R.id.tvStatus)
         val pauseMenuItem = toolbar.menu.findItem(R.id.action_pause)
 
         if (TrackingManager.isPaused) {
@@ -326,8 +337,12 @@ class TripActivity : AppCompatActivity() {
     }
 
     private fun isNightNow(): Boolean {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hour >= 22 || hour < 6
+        val cal = Calendar.getInstance()
+        return FareEngine.isNight(
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            template
+        )
     }
 
     private fun pushTheme() {

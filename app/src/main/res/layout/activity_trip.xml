@@ -27,7 +27,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingHorizontal="@dimen/page_horizontal_padding"
+            android:paddingTop="16dp"
+            android:paddingBottom="24dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -79,14 +81,14 @@
                 <WebView
                     android:id="@+id/mapView"
                     android:layout_width="match_parent"
-                    android:layout_height="210dp"
+                    android:layout_height="@dimen/trip_map_height"
                     android:background="@android:color/transparent" />
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp">
+                android:layout_marginTop="@dimen/card_gap">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -156,7 +158,7 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="@dimen/card_gap"
                 app:cardBackgroundColor="?attr/colorSurfaceVariant"
                 app:strokeWidth="0dp">
 
@@ -175,7 +177,7 @@
                         <ImageView
                             android:layout_width="20dp"
                             android:layout_height="20dp"
-                            android:contentDescription="规则"
+                            android:contentDescription="@null"
                             android:src="@drawable/ic_car"
                             app:tint="?attr/colorOnSurface" />
 
@@ -213,6 +215,7 @@
                             android:id="@+id/tvRuleStartPrice"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:gravity="end"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -229,7 +232,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:text="超出里程（元/公里）"
+                            android:text="里程单价"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp" />
 
@@ -237,6 +240,7 @@
                             android:id="@+id/tvRuleKmPrice"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:gravity="end"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -280,7 +284,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="@dimen/card_gap"
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
@@ -309,7 +313,7 @@
                 android:id="@+id/btnPause"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="@dimen/card_gap"
                 android:text="暂停计费"
                 android:textSize="16sp"
                 android:textStyle="bold"

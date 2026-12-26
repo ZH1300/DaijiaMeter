@@ -168,19 +168,21 @@ class OrderDetailActivity : AppCompatActivity() {
         val container = findViewById<LinearLayout>(R.id.detailBreakdownContainer)
         container.removeAllViews()
 
+        val useNight = order.night && order.template.nightEnabled
+        val effectiveKmPrice = if (useNight) order.template.nightKmPrice else order.template.dayKmPrice
         val overKm = (order.correctedKm - order.template.startKm).coerceAtLeast(0.0)
         val extraWaitMin = (order.waitMin - order.template.freeWaitMin).coerceAtLeast(0.0)
 
         addRow(
             container,
-            "起步价",
+            if (useNight) "起步价（夜间）" else "起步价（白天）",
             "含 ${formatNum(order.template.startKm)} 公里",
             String.format(Locale.US, "¥ %.2f", b.start)
         )
         addRow(
             container,
             "超出里程费",
-            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, order.template.kmPrice),
+            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, effectiveKmPrice),
             String.format(Locale.US, "¥ %.2f", b.kmFee)
         )
         addRow(

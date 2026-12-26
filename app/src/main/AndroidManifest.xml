@@ -14,6 +14,7 @@
         android:enableOnBackInvokedCallback="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
+        android:resizeableActivity="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.DaijiaMeter">
 
@@ -31,6 +32,7 @@
         <activity android:name=".HistoryActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".OrderDetailActivity" android:exported="false" />
+        <activity android:name=".TemplateEditActivity" android:exported="false" />
 
         <service
             android:name=".tracking.TrackingService"

@@ -47,7 +47,6 @@ object TemplateStore {
                 }
                 Store(selectedId, items)
             } else {
-                // 兼容旧版单模板格式
                 val t = Template.fromJson(root)
                 val ensured = if (t.id.isBlank()) t.copy(id = UUID.randomUUID().toString()) else t
                 val store = Store(ensured.id, mutableListOf(ensured))
@@ -77,6 +76,12 @@ object TemplateStore {
     }
 
     @Synchronized
+    fun getById(context: Context, id: String): Template? {
+        if (id.isBlank()) return null
+        return readStore(context).items.firstOrNull { it.id == id }
+    }
+
+    @Synchronized
     fun selectedId(context: Context): String {
         return readStore(context).selectedId
     }
@@ -88,7 +93,7 @@ object TemplateStore {
     }
 
     @Synchronized
-    fun save(context: Context, template: Template) {
+    fun save(context: Context, template: Template): Template {
         val store = readStore(context)
         val saved = if (template.id.isBlank()) {
             template.copy(id = UUID.randomUUID().toString())
@@ -103,6 +108,20 @@ object TemplateStore {
         }
         store.selectedId = saved.id
         writeStore(context, store)
+        return saved
+    }
+
+    @Synchronized
+    fun createFrom(context: Context, base: Template): Template {
+        val store = readStore(context)
+        val t = base.copy(
+            id = UUID.randomUUID().toString(),
+            name = "${base.name} 副本"
+        )
+        store.items.add(t)
+        store.selectedId = t.id
+        writeStore(context, store)
+        return t
     }
 
     @Synchronized

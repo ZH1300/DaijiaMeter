@@ -82,7 +82,7 @@ class BillActivity : AppCompatActivity() {
         )
         findViewById<EditText>(R.id.etExtraFee).setText("0")
         findViewById<EditText>(R.id.etDiscount).setText("0")
-        findViewById<MaterialSwitch>(R.id.cbNight).isChecked = isNightNow() && template.nightEnabled
+        findViewById<MaterialSwitch>(R.id.cbNight).isChecked = isNightNow()
 
         findViewById<MaterialButton>(R.id.btnCompute).setOnClickListener {
             computeAndShow()
@@ -127,8 +127,12 @@ class BillActivity : AppCompatActivity() {
     }
 
     private fun isNightNow(): Boolean {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hour >= 22 || hour < 6
+        val cal = Calendar.getInstance()
+        return FareEngine.isNight(
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            template
+        )
     }
 
     private data class BillInput(
@@ -187,19 +191,21 @@ class BillActivity : AppCompatActivity() {
         container.removeAllViews()
 
         val b = input.breakdown
+        val useNight = input.night && template.nightEnabled
+        val effectiveKmPrice = if (useNight) template.nightKmPrice else template.dayKmPrice
         val overKm = (input.correctedKm - template.startKm).coerceAtLeast(0.0)
         val extraWaitMin = (input.waitMin - template.freeWaitMin).coerceAtLeast(0.0)
 
         addBreakdownRow(
             container,
-            "起步价",
+            if (useNight) "起步价（夜间）" else "起步价（白天）",
             "含 ${formatNum(template.startKm)} 公里",
             String.format(Locale.US, "¥ %.2f", b.start)
         )
         addBreakdownRow(
             container,
             "超出里程费",
-            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, template.kmPrice),
+            String.format(Locale.US, "%.2f 公里 × ¥%.2f", overKm, effectiveKmPrice),
             String.format(Locale.US, "¥ %.2f", b.kmFee)
         )
         addBreakdownRow(
@@ -418,7 +424,6 @@ class BillActivity : AppCompatActivity() {
         lines.add(String.format(Locale.US, "起步价：%.2f", input.breakdown.start))
         lines.add(String.format(Locale.US, "里程费：%.2f", input.breakdown.kmFee))
         lines.add(String.format(Locale.US, "等候费：%.2f", input.breakdown.waitFee))
-        lines.add(String.format(Locale.US, "夜间加价：%.2f", input.breakdown.nightFee))
         lines.add(String.format(Locale.US, "远途费：%.2f", input.breakdown.longTripFee))
         lines.add(String.format(Locale.US, "路桥/其他：%.2f", input.breakdown.extraFee))
         lines.add(String.format(Locale.US, "优惠：-%.2f", input.breakdown.discount))

@@ -2,6 +2,8 @@ package com.example.daijiameter
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
+import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
@@ -17,6 +19,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         bottomNav = findViewById(R.id.bottomNav)
+        applyFoldableBottomNavWidth()
 
         val restoredTab = savedInstanceState?.getInt(KEY_CURRENT_TAB, R.id.nav_home)
             ?: R.id.nav_home
@@ -55,6 +58,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun applyFoldableBottomNavWidth() {
+        if (resources.configuration.screenWidthDp < 600) return
+        val lp = bottomNav.layoutParams
+        if (lp is LinearLayout.LayoutParams) {
+            lp.width = (480 * resources.displayMetrics.density).toInt()
+            lp.gravity = Gravity.CENTER_HORIZONTAL
+            bottomNav.layoutParams = lp
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
