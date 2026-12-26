@@ -9,6 +9,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import com.example.daijiameter.data.Template
 import com.example.daijiameter.data.TemplateStore
@@ -152,7 +153,7 @@ class HomeFragment : Fragment() {
         val ctx = context ?: return
         if (TemplateStore.list(ctx).isEmpty()) {
             DebugLog.i(ctx, "Home", "start trip blocked: no templates")
-            ToastCompat.show(ctx, "请先创建计费模板")
+            Toast.makeText(ctx, "请先创建计费模板", Toast.LENGTH_SHORT).show()
             startActivity(
                 Intent(ctx, TemplateEditActivity::class.java)
                     .putExtra(TemplateEditActivity.EXTRA_NEW_TEMPLATE, true)
